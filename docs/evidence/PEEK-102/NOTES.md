@@ -23,7 +23,7 @@ google-chrome --headless=new --disable-gpu --hide-scrollbars --window-size=844,3
 ## Arena (`js/arena.js`)
 - 960x540, **12 walls**, 180°-rotationally symmetric about (480,270) → duel is fair.
 - **Two peek corners**: walls attached to the top edge (x=140) and bottom edge (x=796) — you can hide behind and strafe-peek around them.
-- **One open lane**: the y≈270 band between spawns is deliberately wall-free; `lineOfSight(playerSpawn, botSpawn) === true` is asserted in tests.
+- **Lane with shutters (revised in PEEK-110)**: originally the y≈270 band was wall-free with spawn-to-spawn LOS asserted clear; simulation showed rounds starting as instant shootouts (avg 3.6s), so two lane shutters (walls 13/14) now block `lineOfSight(SPAWNS.player, SPAWNS.bot)` while the lane still opens after moving (see PEEK-110 section below).
 - **Spawns** opposite ends: player (80,270), bot (880,270). **11 waypoints** (contract: 10–14), each ≥16px clear of walls/bounds so a fighter can reach them (bot nav, PEEK-103).
 - `collideCircle(p,r)`: mutates/clamps p; sweeps walls with closest-point push-out; centre-inside-wall cases escape via the shallowest axis **that lands inside playable bounds** (a naive shallowest-axis push next to the top/bottom edges gets clamped back into the wall — found by the sweep test, fixed). All wall gaps > fighter diameter (32px), so a circle never overlaps two walls at once and resolution always settles. No wall clipping (property-tested over ~1700 points incl. inside-wall and out-of-bounds starts).
 - `lineOfSight(a,b)`: Liang–Barsky segment-vs-AABB against walls. `rayHitWall(a,angle,maxDist)`: slab raycast, returns distance, `Infinity` when clear/maxDist exceeded, `0` when origin is inside a wall (bullets spawned in cover die immediately).
@@ -64,3 +64,60 @@ google-chrome --headless=new --disable-gpu --hide-scrollbars --window-size=844,3
 1. Waypoints `{710,140}`/`{250,400}` were inside crates → moved to `{760,80}`/`{200,460}`.
 2. Naive shallowest-axis escape inside `collideCircle` could clamp a centre back into an edge-attached wall → bounds-aware escape axis.
 3. 30px slit between crate 5 and side wall 9 was thinner than a fighter (32px) → resolver ping-pong; widened wall 9/10 offset to x=336/600 (46px gap).
+
+---
+
+# PEEK-110 — lane shutters: block spawn-to-spawn LOS (goose)
+
+## Problem
+Spawns saw each other straight down the open y≈270 lane; rounds started as an
+instant cross-map shootout (avg 3.6s in simulation). Bots (PEEK-103) target on
+`lineOfSight` only, so t=0 LOS = t=0 duel.
+
+## Change (js/arena.js only — my file)
+Two **lane shutters**, 180°-rotationally symmetric as a pair:
+- wall 13 `{350,240,40,60}` (x 350..390, y 240..300), wall 14 `{570,240,40,60}` (mirror).
+- Both straddle y=270, so the spawn-to-spawn ray is blocked by both.
+- **~40px S-gates** between each shutter and the centre crates (13↔crate3 = 40px
+  in x; passable band y≤224 over the shutter then y≥236 under the crate): a
+  fighter (r=16, needs 32px) weaves through; sight down the lane returns after
+  committing through a gate (e.g. `(410,224)` sees `(880,224)`; `(546,224)` sees
+  the bot spawn).
+- Design invariant kept: **every wall pair ≥ 32px apart** (rect distance), so a
+  circle never overlaps two walls at once and `collideCircle` stays stable
+  (min pair gap on the new map: 36px diagonal squeeze at the peek corners,
+  40px at the shutters). Now asserted by a dedicated test.
+
+## Waypoints (still mine, still 10–14 → now 13, still rotationally symmetric)
+Straight-lane waypoints died behind the shutters (`{320,270}→{480,270}` LOS
+broken; `{480,270}` would be LOS-isolated). New symmetric weave chain, every
+consecutive pair has clear LOS (LOS-edge bot graphs stay connected
+spawn-to-spawn):
+`{135,270} — {330,222} — {480,240} — {480,270} — {480,300} — {630,318} — {825,270}`
+(left half over the top weave, right half under the bottom weave, joined by the
+pocket spine; `{480,270}` is self-symmetric). Flank/cut-through waypoints
+unchanged.
+
+## Effect (geometry, not a re-run of the sim)
+- `lineOfSight(SPAWNS.player, SPAWNS.bot)` → **false** (was true).
+- A 16px fighter cannot roll straight down y=270 across either shutter
+  (asserted point-wise, x 342..398).
+- No standing spot sees the enemy spawn at t=0; the nearest spawn-visibility
+  position from the player spawn is ≈470px of travel (≈2.2s at playerSpeed
+  210) — engagement now requires the weave or the top/bottom cut-throughs.
+
+## Test changes (evidence only)
+- Rewritten: `LOS: shutters block spawn-to-spawn; lane opens after moving (PEEK-110)`
+  (spawn LOS false; stubs clear; post-weave sight clear; both cut-throughs see
+  the enemy spawn; fighter-scale lane block).
+- Rewritten: `rayHitWall` lane rays now expect **270** (hit a shutter) instead
+  of Infinity; unbounded-ray case moved to a clear direction.
+- Added: `walls: every pair keeps a fighter-diameter gap` (regression guard for
+  the collideCircle single-overlap invariant).
+- Added: `map stays connected: a 16px fighter can walk spawn -> spawn (BFS)`
+  on an 8px free-centre grid — the lane must open after moving, and any future
+  cover edit that seals the map fails here.
+- Added: `waypoints: no isolated nav targets` (each waypoint has LOS to at
+  least one other; PEEK-103 graphs on LOS edges).
+- Suite: 27/27 (`run-log.txt`); repo-wide `node --test` 30/30 (PEEK-101
+  combat tests unaffected).
