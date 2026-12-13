@@ -246,6 +246,14 @@ function frame(dt = 1 / 60, player) {
   return input.update(dt, player);
 }
 
+/* PEEK-136: stick input eases toward its target (~45ms) — run a few frames
+ * so a settled analog value can be asserted exactly. */
+function settle(n = 24, dt = 1 / 60) {
+  let it;
+  for (let i = 0; i < n; i++) it = frame(dt);
+  return it;
+}
+
 test('initial intent matches the frozen Intent shape', () => {
   fresh();
   const it = frame();
@@ -329,20 +337,22 @@ test('mouse aim works via setPlayer without per-frame player arg', () => {
 
 test('twin-stick touch: both thumbs at once (move + aim + fire)', () => {
   fresh();
-  input._test.touchStart([{ id: 1, x: 150, y: 430 }, { id: 2, x: 810, y: 430 }]);
+  /* PEEK-136: thumbs land ON the fixed visible bases (stickHomes) —
+   * origins stay at the bases, vectors measured from them. */
+  input._test.touchStart([{ id: 1, x: 136, y: 458 }, { id: 2, x: 824, y: 458 }]);
   frame();                                   // visuals + pointerMode update here
   assert.equal(input.sticks.move.active, true);
   assert.equal(input.sticks.aim.active, true);
   assert.equal(input.pointerMode, 'touch');
-  input._test.touchMove([{ id: 1, x: 214, y: 430 }]);   // push right 64px
-  input._test.touchMove([{ id: 2, x: 739, y: 359 }]);   // push up-left (-71,-71)
-  const it = frame();
+  input._test.touchMove([{ id: 1, x: 192, y: 458 }]);   // full tilt right (56px)
+  input._test.touchMove([{ id: 2, x: 753, y: 387 }]);   // push up-left (-71,-71)
+  const it = settle();
   assert.deepEqual(it.move, { x: 1, y: 0 });
   assert.ok(Math.abs(it.aimAngle - Math.atan2(-71, -71)) < EPS);
   assert.equal(it.firing, true, 'fires past deadzone');
-  assert.equal(input.sticks.move.mag, 64);
+  assert.equal(input.sticks.move.mag, 56);
   input._test.touchEnd([1, 2]);
-  const after = frame();
+  const after = settle();
   assert.deepEqual(after.move, { x: 0, y: 0 });
   assert.equal(after.firing, false);
   assert.equal(after.reload, false);
@@ -350,8 +360,8 @@ test('twin-stick touch: both thumbs at once (move + aim + fire)', () => {
 
 test('touch: aim stick below deadzone neither aims nor fires', () => {
   fresh();
-  input._test.touchStart([{ id: 2, x: 810, y: 430 }]);
-  input._test.touchMove([{ id: 2, x: 817, y: 423 }]);   // mag ~9.9 < 14
+  input._test.touchStart([{ id: 2, x: 824, y: 458 }]);  // on the aim base
+  input._test.touchMove([{ id: 2, x: 815, y: 458 }]);   // 9px < 14 deadzone
   const it = frame();
   assert.equal(it.firing, false);
   assert.equal(it.aimAngle, 0, 'aim unchanged');
@@ -377,11 +387,11 @@ test('touch move overrides keyboard, keyboard resumes after release', () => {
   fresh();
   input._test.keyDown('KeyW');
   assert.deepEqual(frame().move, { x: 0, y: -1 });
-  input._test.touchStart([{ id: 3, x: 150, y: 430 }]);
-  input._test.touchMove([{ id: 3, x: 150, y: 494 }]);   // down 64
-  assert.deepEqual(frame().move, { x: 0, y: 1 });
+  input._test.touchStart([{ id: 3, x: 136, y: 458 }]);  // on the move base
+  input._test.touchMove([{ id: 3, x: 136, y: 522 }]);   // down 64 = full tilt
+  assert.deepEqual(settle().move, { x: 0, y: 1 });
   input._test.touchEnd([3]);
-  assert.deepEqual(frame().move, { x: 0, y: -1 }, 'keyboard resumes');
+  assert.deepEqual(frame().move, { x: 0, y: -1 }, 'keyboard resumes (digital, instant)');
   input._test.keyUp('KeyW');
   frame();
 });
@@ -389,16 +399,16 @@ test('touch move overrides keyboard, keyboard resumes after release', () => {
 test('stick visuals expose HUD-ready data', () => {
   fresh();
   const st = input.sticks.move;
-  input._test.touchStart([{ id: 4, x: 150, y: 430 }]);
-  input._test.touchMove([{ id: 4, x: 210, y: 430 }]);
+  input._test.touchStart([{ id: 4, x: 136, y: 458 }]);  // on the move base
+  input._test.touchMove([{ id: 4, x: 196, y: 458 }]);
   frame();
   assert.equal(st.active, true);
-  assert.equal(st.ox, 150); assert.equal(st.oy, 430);
-  assert.equal(st.x, 210);  assert.equal(st.y, 430);
+  assert.equal(st.ox, 136); assert.equal(st.oy, 458);
+  assert.equal(st.x, 196);  assert.equal(st.y, 458);
   assert.equal(st.dx, 60);  assert.equal(st.dy, 0);
   assert.equal(st.mag, 60);
   assert.equal(st.radius, 56);
-  assert.equal(st.deadzone, 14);
+  assert.equal(st.deadzone, 8);            // PEEK-136: small move deadzone
   input._test.touchEnd([4]);
   frame();
   assert.equal(st.active, false);

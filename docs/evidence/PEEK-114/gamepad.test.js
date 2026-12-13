@@ -61,6 +61,15 @@ function frame(padState, dt) {
   return snap;
 }
 
+/* PEEK-136: stick movement eases toward its target (~45ms) — settle() runs
+ * frames until the reported move converges, so analog targets can be
+ * asserted exactly. Edge flags (reload/pause/mute) are snap-safe. */
+function settle(padState, n = 24) {
+  let snap;
+  for (let i = 0; i < n; i++) snap = frame(padState, 1 / 60);
+  return snap;
+}
+
 function near(a, b, eps) {
   return Math.abs(a - b) < (eps || 1e-9);
 }
@@ -89,16 +98,16 @@ test('pad connected but idle: no phantom move/fire/reload/edges', () => {
 
 test('left stick: move vector, analog rescale past deadzone', () => {
   fresh();
-  // full tilt diagonal: exact unit vector kept
-  let it = frame(pad([0.8, -0.6, 0, 0], {}), 1 / 60);
+  // full tilt diagonal: exact unit vector kept (settled — PEEK-136 easing)
+  let it = settle(pad([0.8, -0.6, 0, 0], {}));
   assert.ok(near(it.move.x, 0.8) && near(it.move.y, -0.6),
     `full tilt -> (0.8,-0.6), got (${it.move.x},${it.move.y})`);
   // half tilt east: analog walk at (0.3-0.22)/0.78 of full speed
-  it = frame(pad([0.3, 0, 0, 0], {}), 1 / 60);
+  it = settle(pad([0.3, 0, 0, 0], {}));
   assert.ok(near(it.move.x, (0.3 - 0.22) / 0.78), 'rescaled analog magnitude');
   assert.ok(Math.hypot(it.move.x, it.move.y) < 1, 'half tilt walks slower');
   // inside deadzone: no movement
-  it = frame(pad([0.15, -0.1, 0, 0], {}), 1 / 60);
+  it = settle(pad([0.15, -0.1, 0, 0], {}));
   assert.deepEqual(it.move, { x: 0, y: 0 });
 });
 
@@ -153,7 +162,9 @@ test('Start pauses, Back/Select mutes: edges through consume*, repeat-safe', () 
 test('pad composes with WASD and the blend is capped at full speed', () => {
   fresh();
   input._test.keyDown('KeyD');                           // keyboard east (1,0)
-  let it = frame(pad([0.6, -0.8, 0, 0], {}), 1 / 60);    // stick (0.6,-0.8)
+  // PEEK-136: keyboard snaps instantly even while the pad ramps — after
+  // settling, the reported move is the capped blend of both inputs.
+  let it = settle(pad([0.6, -0.8, 0, 0], {}));
   const len = Math.hypot(it.move.x, it.move.y);
   assert.ok(len <= 1.0000001, `blend length ${len} <= 1`);
   assert.ok(it.move.x > 0.8 && it.move.y < 0, 'blend points up-right');
@@ -166,17 +177,22 @@ test('pad composes with WASD and the blend is capped at full speed', () => {
 test('touch sticks still win over the pad (no touch behaviour change)', () => {
   fresh();
   input._test.padFrame(pad([0, -1, -1, 0], {}));   // pad: move up, aim west + fire
-  input._test.touchStart([{ id: 1, x: 150, y: 430 }]);
-  input._test.touchMove([{ id: 1, x: 250, y: 430 }]);  // touch move stick: east
+  input._test.touchStart([{ id: 1, x: 136, y: 458 }]);   // on the move base
+  input._test.touchMove([{ id: 1, x: 192, y: 458 }]);  // touch move stick: east full tilt
   let it = input.update(1 / 60, { x: 480, y: 270 });
-  assert.deepEqual({ x: it.move.x, y: it.move.y }, { x: 1, y: 0 },
-    'touch move stick wins over pad left stick');
+  assert.ok(it.move.x > 0 && it.move.y === 0,
+    'touch move stick wins over pad left stick (eases toward east)');
   assert.ok(near(it.aimAngle, Math.PI), 'pad right stick still aims');
   assert.equal(it.firing, true, 'pad aim stick still fires');
   input.endFrame();
+  for (let i = 0; i < 24; i++) { input.update(1 / 60, { x: 480, y: 270 }); input.endFrame(); }
+  it = input.update(1 / 60, { x: 480, y: 270 });
+  assert.deepEqual({ x: it.move.x, y: it.move.y }, { x: 1, y: 0 },
+    'touch move stick settles at full speed east');
+  input.endFrame();
   // touch aim stick outranks the pad
-  input._test.touchStart([{ id: 2, x: 820, y: 430 }]);
-  input._test.touchMove([{ id: 2, x: 820, y: 330 }]);  // touch aim: north
+  input._test.touchStart([{ id: 2, x: 824, y: 458 }]);
+  input._test.touchMove([{ id: 2, x: 824, y: 358 }]);  // touch aim: north
   it = input.update(1 / 60, { x: 480, y: 270 });
   input.endFrame();
   assert.ok(near(it.aimAngle, -Math.PI / 2), 'touch aim wins over pad aim');
@@ -233,8 +249,8 @@ test('reset clears pad state and edges (no stuck edges)', () => {
 test('trigger + touch aim stick together stay consistent', () => {
   fresh();
   input._test.padFrame(pad([0, 0, 0, 0], { 7: 0.8 }));
-  input._test.touchStart([{ id: 2, x: 820, y: 430 }]);
-  input._test.touchMove([{ id: 2, x: 780, y: 430 }]);  // touch aim west
+  input._test.touchStart([{ id: 2, x: 824, y: 458 }]);
+  input._test.touchMove([{ id: 2, x: 753, y: 458 }]);  // touch aim west (71px)
   const it = input.update(1 / 60, { x: 480, y: 270 });
   input.endFrame();
   assert.equal(it.firing, true, 'RT fires even while touch aim stick active');

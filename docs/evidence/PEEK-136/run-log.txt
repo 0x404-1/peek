@@ -1,0 +1,26 @@
+# PEEK-136 run log — 2026-12-13T06:23:23Z — node v24.22.2
+
+## Full repo suite (node --test)
+✔ scripted round ends by death (open lane duel) (13.797675ms)
+✔ scripted round ends by timeout when the bot never sees the player (67.208552ms)
+ℹ tests 120
+ℹ suites 0
+ℹ pass 120
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1885.653125
+
+## PEEK-136 suite (docs/evidence/PEEK-136/twin-sticks.test.js)
+✔ touchCapable flag: false in Node, overridable for HUD QA (0.519331ms)
+✔ compat mouse events right after a tap cannot twitch aim or fire (2.627626ms)
+✔ orientation change mid-touch releases everything (no garbage vectors) (0.71507ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 183.541118

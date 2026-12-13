@@ -37,8 +37,7 @@
  *
  * Touch buttons (PEEK-118): PEEK.input.buttons is a stable array of the
  * three fixed zones (pause / mute / reload) with live `pressed` and
- * one-frame `justPressed` flags — the HUD draws them from this data and
- * nothing else needs wiring (presses feed consumePause/consumeMute and
+ * one-frame `justPressed` flags — the HUD draws them from this data and * nothing else needs wiring (presses feed consumePause/consumeMute and
  * the reload edge exactly like the P / M / R keys).
  *
  * Mobile shell (PEEK-125): the first canvas touch tap attempts fullscreen
@@ -52,6 +51,19 @@
  * and fullscreen resizes are handled without any cached state. None of
  * this changes twin-stick, WASD/mouse, gamepad or touch-button behaviour.
  *
+ * Fixed visible twin sticks (PEEK-136): the move base sits bottom-left and
+ * the aim/fire base bottom-right (PEEK.input.stickHomes); the HUD draws
+ * both whenever PEEK.input.touchCapable is true. A thumb landing on a base
+ * drives that stick from it; a thumb landing elsewhere in the half floats
+ * from its own start (both are drawn). Knob follows the thumb clamped to
+ * the ring, recentres on release. Movement is analog: 8px deadzone, full
+ * tilt (56px) = full speed, small tilt walks, direction never snaps, and
+ * the reported move eases toward the stick target (~45ms) so starts and
+ * stops feel light. Aim fires past 14px. Phone diagnosis fixes: no more
+ * garbage vectors when the orientation changes mid-touch (releaseAll),
+ * touchcancel already released sticks, and compatibility mouse events
+ * fired after taps no longer twitch aim/fire (450ms guard).
+ *
  * `PEEK.input._test.*` exposes the raw handlers (logical coords) so logic
  * tests can drive input without a DOM. Not for gameplay code.
  * ========================================================================= */
@@ -64,7 +76,19 @@
   var H = cfg.H || 540;
 
   var STICK_RADIUS = 56;   // max deflection, logical px
-  var DEADZONE = 14;       // below this a stick does nothing (logical px)
+  /* PEEK-136: split deadzones — the move stick gets a small one (a small
+   * tilt walks), the aim stick keeps the larger one (aim + fire only when
+   * clearly pushed). */
+  var MOVE_DEADZONE = 8;   // move stick deadzone, logical px
+  var AIM_DEADZONE = 14;   // aim stick deadzone (aim + fire threshold), px
+  /* PEEK-136: fixed visible twin sticks. The bases are always drawn at
+   * these homes on touch devices (HUD reads PEEK.input.stickHomes). A touch
+   * starting within STICK_GRAB of a home drives that stick from the home
+   * origin; a touch landing elsewhere in its half floats from its own
+   * start point (still drawn there). The knob follows the thumb, clamped
+   * to the ring, and recentres on release. */
+  var STICK_HOMES = { move: { x: 136, y: 458 }, aim: { x: 824, y: 458 } };
+  var STICK_GRAB = 100;    // grab radius around a home, logical px
   var RELOAD_TTL = 0.25;   // seconds intent.reload stays true without endFrame()
 
   /* Gamepad (PEEK-114), "standard" mapping:
@@ -109,18 +133,22 @@
     padPrev: { x: false, start: false, back: false }, // pad button edge detect
     padOverride: null,                                // fake pad for tests/QA
     fsImpl: null,                                     // fake fullscreen (tests)
-    orientImpl: null                                  // fake orientation lock
+    orientImpl: null,                                 // fake orientation lock
+    moveSm: { x: 0, y: 0 },                           // smoothed move (PEEK-136)
+    moveAnalog: false,                                // last source was a stick?
+    lastTouchMs: -1e9,                                // post-touch mouse guard
+    tcOverride: null                                  // touchCapable override (tests)
   };
 
   /* Live Intent object: stable identity, read it fresh every frame. */
   var intent = { move: { x: 0, y: 0 }, aimAngle: 0, firing: false, reload: false };
 
   /* Twin-stick visuals for the HUD (also stable identities). */
-  function newStick() {
+  function newStick(dz) {
     return { active: false, ox: 0, oy: 0, x: 0, y: 0, dx: 0, dy: 0, mag: 0,
-             radius: STICK_RADIUS, deadzone: DEADZONE };
+             radius: STICK_RADIUS, deadzone: dz };
   }
-  var sticks = { move: newStick(), aim: newStick() };
+  var sticks = { move: newStick(MOVE_DEADZONE), aim: newStick(AIM_DEADZONE) };
 
   /* Touch button state (PEEK-118): stable-identity array — zone geometry plus
    * live pressed/justPressed flags. The HUD iterates and draws these as-is. */
@@ -248,7 +276,16 @@
       }
       var half = t.x < W / 2 ? 'move' : 'aim';
       if (!s.touch[half]) {
-        s.touch[half] = { id: t.id, ox: t.x, oy: t.y, x: t.x, y: t.y };
+        var home = STICK_HOMES[half];
+        var hdx = t.x - home.x, hdy = t.y - home.y;
+        var onHome = hdx * hdx + hdy * hdy <= STICK_GRAB * STICK_GRAB;
+        /* PEEK-136: a thumb landing on (or near) the visible base drives
+         * the stick from the base origin; a thumb landing elsewhere in the
+         * half floats from its own start point. Both are drawn. */
+        s.touch[half] = { id: t.id,
+                          ox: onHome ? home.x : t.x,
+                          oy: onHome ? home.y : t.y,
+                          x: t.x, y: t.y };
       }
     }
   }
@@ -305,6 +342,7 @@
     s.padPrev.x = false;      // pad edges release with the page
     s.padPrev.start = false;
     s.padPrev.back = false;
+    s.moveSm.x = 0; s.moveSm.y = 0;   // PEEK-136: drop the eased velocity
   }
 
   /* ------------------------------ main API ------------------------------ */
@@ -326,12 +364,20 @@
     s.pad.connected = !!pad;
 
     var mx = 0, my = 0;
-
-    /* --- movement: touch stick wins, else WASD; normalized per contract */
+    var analog = false;                    // stick-driven this frame?
+    /* --- movement: touch stick wins, else WASD; normalized per contract.
+     * PEEK-136: analog rescale past the deadzone — full tilt (>= radius)
+     * is full speed, a small tilt walks, direction is preserved exactly
+     * (no axis snapping), magnitude clamps at 1. */
     if (mv) {
       var mdx = mv.x - mv.ox, mdy = mv.y - mv.oy;
       var mmag = Math.sqrt(mdx * mdx + mdy * mdy);
-      if (mmag > DEADZONE) { mx = mdx / mmag; my = mdy / mmag; }
+      if (mmag > MOVE_DEADZONE) {
+        var gain = Math.min(1, (mmag - MOVE_DEADZONE) /
+                              (STICK_RADIUS - MOVE_DEADZONE)) / mmag;
+        mx = mdx * gain; my = mdy * gain;
+      }
+      analog = true;
     } else {
       var kx = (s.keys.KeyD ? 1 : 0) - (s.keys.KeyA ? 1 : 0);
       var ky = (s.keys.KeyS ? 1 : 0) - (s.keys.KeyW ? 1 : 0);
@@ -347,11 +393,33 @@
           mx += pv.x; my += pv.y;
           var ml = mx * mx + my * my;
           if (ml > 1) { var inv = 1 / Math.sqrt(ml); mx *= inv; my *= inv; }
+          analog = true;
         }
       }
     }
-    intent.move.x = mx;
-    intent.move.y = my;
+
+    /* PEEK-136: smooth acceleration for stick input — ease the reported
+     * move toward the raw target with a frame-rate-independent exponential
+     * blend (~45ms), so starts/stops feel light instead of snap/on-snap-off.
+     * Keyboard stays fully digital (press and release snap instantly) and
+     * callers that pass no dt get the raw target (back-compat for tests). */
+    if (analog) s.moveAnalog = true;
+    else if (mx || my) s.moveAnalog = false;   // keyboard drove this frame
+    if (typeof dt !== 'number' || !(dt > 0) || !s.moveAnalog) {
+      s.moveSm.x = mx; s.moveSm.y = my;
+    } else {
+      var ease = 1 - Math.exp(-dt / 0.045);
+      s.moveSm.x += (mx - s.moveSm.x) * ease;
+      s.moveSm.y += (my - s.moveSm.y) * ease;
+      /* settle exactly once close enough — keeps the reported vector
+       * deterministic (tests) and float-dust-free (gameplay) */
+      if (Math.abs(mx - s.moveSm.x) < 0.004 &&
+          Math.abs(my - s.moveSm.y) < 0.004) {
+        s.moveSm.x = mx; s.moveSm.y = my;
+      }
+    }
+    intent.move.x = s.moveSm.x;
+    intent.move.y = s.moveSm.y;
 
     /* --- aim + fire: aim stick wins, else mouse ----------------------- */
     var av = s.touch.aim;
@@ -360,7 +428,7 @@
       updateStick(sticks.aim, av);
       var adx = av.x - av.ox, ady = av.y - av.oy;
       var amag = Math.sqrt(adx * adx + ady * ady);
-      if (amag > DEADZONE) {
+      if (amag > AIM_DEADZONE) {
         intent.aimAngle = Math.atan2(ady, adx);
         firing = true;                               // pushed past deadzone
       }
@@ -537,8 +605,16 @@
 
   function prevent(e) { e.preventDefault(); }
 
+  /* PEEK-136: real phone browsers synthesise compatibility mouse events
+   * right after a tap (mousedown/mousemove/mouseup/click). Without this
+   * guard a tap could twitch the aim or leave firing latched for a frame.
+   * The _test handlers bypass it, so logic tests are unaffected. */
+  function noteTouch() { s.lastTouchMs = Date.now(); }
+  function mouseAfterTouch() { return Date.now() - s.lastTouchMs < 450; }
+
   function domTouchStart(e) {
     e.preventDefault();
+    noteTouch();
     requestFullscreenOnce();       // first tap only (PEEK-125, self-guarded)
     var ts = [];
     for (var i = 0; i < e.changedTouches.length; i++) {
@@ -551,6 +627,7 @@
 
   function domTouchMove(e) {
     e.preventDefault();
+    noteTouch();
     var ts = [];
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i];
@@ -562,6 +639,7 @@
 
   function domTouchEnd(e) {
     e.preventDefault();
+    noteTouch();
     var ids = [];
     for (var i = 0; i < e.changedTouches.length; i++) {
       ids.push(e.changedTouches[i].identifier);
@@ -570,6 +648,7 @@
   }
 
   function domMouseDown(e) {
+    if (mouseAfterTouch()) return;    // compat mouse event after a tap
     var l = toLogical(e.clientX, e.clientY);
     onMouseDown(l.x, l.y, e.button);
   }
@@ -579,6 +658,7 @@
   }
 
   function domMouseMove(e) {
+    if (mouseAfterTouch()) return;    // compat mouse event after a tap
     var l = toLogical(e.clientX, e.clientY);
     onMouseMove(l.x, l.y);
   }
@@ -621,6 +701,11 @@
       window.addEventListener('keydown', domKeyDown);
       window.addEventListener('keyup', domKeyUp);
       window.addEventListener('blur', onBlurOrHide);
+      /* PEEK-136: rotating the phone mid-touch changes the canvas rect under
+       * the thumb (fullscreen + orientation lock makes this routine on first
+       * tap) — stale origins produced garbage vectors. Release everything so
+       * the player re-grips on the new orientation. */
+      window.addEventListener('orientationchange', onBlurOrHide);
     }
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', onVisibilityChange);
@@ -651,6 +736,7 @@
       window.removeEventListener('keydown', domKeyDown);
       window.removeEventListener('keyup', domKeyUp);
       window.removeEventListener('blur', onBlurOrHide);
+      window.removeEventListener('orientationchange', onBlurOrHide);
     }
     if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
       document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -696,6 +782,7 @@
     setPlayer: function (p) { s.player = p; },
     intent: intent,
     sticks: sticks,
+    stickHomes: STICK_HOMES,   // fixed twin-stick base positions (PEEK-136)
     buttons: buttons,      // touch button zones + pressed/edge flags (PEEK-118)
     /* Raw handlers for logic tests / harnesses (logical coordinates). */
     _test: {
@@ -709,6 +796,7 @@
       touchEnd: onTouchEnd,
       releaseAll: releaseAll,
       padFrame: function (pad) { s.padOverride = pad; }, // fake gamepad in
+      setTouchCapable: function (v) { s.tcOverride = v; }, // HUD touch flag
       setFsImpl: function (fn) { s.fsImpl = fn; },       // fake fullscreen API
       setOrientImpl: function (fn) { s.orientImpl = fn; },
       mobile: function () { return mob; },               // PEEK-125 counters
@@ -720,7 +808,16 @@
     pausePressed: { get: function () { return s.pausePressed; } },
     mutePressed:  { get: function () { return s.mutePressed; } },
     pointerMode:  { get: function () { return s.pointerMode; } },
-    padConnected: { get: function () { return s.pad.connected; } }
+    padConnected: { get: function () { return s.pad.connected; } },
+    /* PEEK-136: true when the device has touch input — the HUD draws the
+     * fixed twin-stick bases whenever this is set. */
+    touchCapable: { get: function () {
+      if (s.tcOverride !== null) return s.tcOverride;
+      if (typeof navigator !== 'undefined' &&
+          ((navigator.maxTouchPoints | 0) > 0 ||
+           (navigator.msMaxTouchPoints | 0) > 0)) return true;
+      return typeof window !== 'undefined' && 'ontouchstart' in window;
+    } }
   });
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

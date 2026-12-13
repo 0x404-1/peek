@@ -134,11 +134,14 @@ test('button zone in the left half never blocks or creates the move stick', () =
   input._test.touchStart([{ id: 21, x: p.x + 10, y: p.y + 10 }]);
   assert.strictEqual(input._test.state.touch.move, null,
     'button touch is not a stick');
-  // a real stick touch below the buttons still works as before
-  input._test.touchStart([{ id: 22, x: 200, y: 400 }]);
+  // a real stick touch below the buttons still works as before —
+  // PEEK-136: far enough from the move base to float from its own start
+  input._test.touchStart([{ id: 22, x: 60, y: 300 }]);
   assert.ok(input._test.state.touch.move, 'move stick spawns outside zones');
-  input._test.touchMove([{ id: 22, x: 260, y: 400 }]);
-  input.update(1 / 60, { x: 480, y: 270 });
+  assert.strictEqual(input._test.state.touch.move.ox, 60,
+    'floating origin away from the base');
+  input._test.touchMove([{ id: 22, x: 120, y: 300 }]);
+  for (let i = 0; i < 24; i++) input.update(1 / 60, { x: 480, y: 270 });
   assert.ok(input.intent.move.x > 0.9, 'stick drives movement');
   input.endFrame();
   input._test.touchEnd([21, 22]);
@@ -147,14 +150,14 @@ test('button zone in the left half never blocks or creates the move stick', () =
 test('twin sticks unchanged: both halves still work around the zones', () => {
   fresh();
   input._test.touchStart([
-    { id: 31, x: 150, y: 420 },                 // left half -> move
-    { id: 32, x: 700, y: 420 }                  // right half, below reload zone
+    { id: 31, x: 136, y: 458 },                 // on the move base
+    { id: 32, x: 700, y: 420 }                  // right half, floats (below reload zone)
   ]);
   input._test.touchMove([
-    { id: 31, x: 210, y: 420 },                 // push move stick right
+    { id: 31, x: 192, y: 458 },                 // push move stick full right
     { id: 32, x: 740, y: 390 }                  // push aim stick up-right
   ]);
-  input.update(1 / 60, { x: 480, y: 270 });
+  for (let i = 0; i < 24; i++) input.update(1 / 60, { x: 480, y: 270 });
   assert.ok(input.intent.move.x > 0.9, 'move stick live');
   assert.ok(input.intent.firing, 'aim stick past deadzone fires');
   input.endFrame();
@@ -224,7 +227,7 @@ test('gamepad unchanged alongside buttons', () => {
   b[0] = { pressed: true, value: 1 };           // only A held (no effect used)
   input._test.padFrame({ connected: true, axes: [0.8, 0, 0.6, 0.6],
     buttons: b });
-  input.update(1 / 60, { x: 480, y: 270 });
+  for (let i = 0; i < 24; i++) input.update(1 / 60, { x: 480, y: 270 });
   assert.ok(input.intent.move.x > 0.7, 'pad left stick moves');
   assert.ok(input.intent.firing, 'pad right stick fires');
   assert.strictEqual(input.buttons.every(x => !x.pressed), true,

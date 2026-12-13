@@ -222,9 +222,10 @@ test('mobile layer does not disturb twin sticks, buttons or pointer mode', () =>
   try {
     input.init(canvas);
     // same tap that triggers fullscreen still drives the move stick
-    canvas.fire('touchstart', touchEvent(1, 150, 420));
-    canvas.fire('touchmove', touchEvent(1, 210, 420));
-    input.update(1 / 60, { x: 480, y: 270 });
+    // (PEEK-136: tap lands on the visible move base; full-tilt drag east)
+    canvas.fire('touchstart', touchEvent(1, 136, 458));
+    canvas.fire('touchmove', touchEvent(1, 192, 458));
+    for (let i = 0; i < 24; i++) input.update(1 / 60, { x: 480, y: 270 });
     assert.ok(input.intent.move.x > 0.9, 'move stick live on the FS tap');
     assert.strictEqual(input.pointerMode, 'touch');
 
