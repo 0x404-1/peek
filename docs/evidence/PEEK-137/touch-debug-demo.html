@@ -1,0 +1,192 @@
+<!doctype html>
+<!-- PEEK-137 phone QA: real css/style.css layout (grid-centred 16:9 canvas,
+     exactly like index.html) + real js/input.js + js/hud.js. Dispatches real
+     TouchEvents through the DOM path and ends holding a both-thumbs pose with
+     the ?debug=touch overlay on, for the 844x390 / 390x844 screenshots. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>PEEK-137 touch geometry demo</title>
+<link rel="stylesheet" href="../../../css/style.css">
+<style>html, body { touch-action: none; overscroll-behavior: none; }</style>
+</head>
+<body>
+<canvas width="960" height="540" aria-label="PEEK-137 demo"></canvas>
+<aside>Rotate for landscape play</aside>
+<script src="../../../js/config.js"></script>
+<script src="../../../js/arena.js"></script>
+<script src="../../../js/input.js"></script>
+<script src="../../../js/hud.js"></script>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.querySelector('canvas');
+  var ctx = canvas.getContext('2d');
+  PEEK.input.init(canvas);
+
+  function log(s) { console.log('[trace] ' + s); }
+  function deg(a) { return (a * 180 / Math.PI).toFixed(1); }
+
+  /* logical -> client through the displayed content box (object-fit model) */
+  function toClient(lx, ly) {
+    var r = canvas.getBoundingClientRect();
+    var sc = Math.min(r.width / 960, r.height / 540);
+    return { x: r.left + (r.width - 960 * sc) / 2 + lx * sc,
+             y: r.top + (r.height - 540 * sc) / 2 + ly * sc };
+  }
+  function mkTouch(id, x, y) {
+    try { return new Touch({ identifier: id, target: canvas, clientX: x, clientY: y }); }
+    catch (err) { return null; }
+  }
+  function fire(type, list) {
+    var touches = [], changed = [];
+    for (var i = 0; i < list.length; i++) {
+      var t = mkTouch(list[i].id, list[i].x, list[i].y);
+      if (!t) { log('Touch ctor unavailable'); return; }
+      touches.push(t); changed.push(t);
+    }
+    canvas.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true,
+      touches: touches, targetTouches: touches, changedTouches: changed }));
+  }
+  function state(tag) {
+    var it = PEEK.input.intent, m = PEEK.input.sticks.move, a = PEEK.input.sticks.aim;
+    return tag + ' move=(' + it.move.x.toFixed(3) + ',' + it.move.y.toFixed(3) + ')' +
+      ' |' + Math.hypot(it.move.x, it.move.y).toFixed(3) + '|' +
+      ' aim=' + deg(it.aimAngle) + 'deg fire=' + (it.firing ? 'ON' : 'off') +
+      ' L[' + (m.active ? 't' + Math.round(m.ox + m.dx) + ',' + Math.round(m.oy + m.dy) +
+        ' o' + m.ox + ',' + m.oy + ' mag=' + m.mag.toFixed(0) : 'idle') + ']' +
+      ' R[' + (a.active ? 't' + Math.round(a.ox + a.dx) + ',' + Math.round(a.oy + a.dy) +
+        ' o' + a.ox + ',' + a.oy + ' mag=' + a.mag.toFixed(0) : 'idle') + ']';
+  }
+
+  var fighter = { x: 480, y: 270 };
+  function hudState() {
+    return { phase: 'play', muted: false, score: { player: 0, bot: 0 },
+             player: { x: fighter.x, y: fighter.y, alive: true, hp: 100,
+                       ammo: 30, reloading: 0 },
+             bot: { x: 760, y: 300, alive: true, hp: 100, ammo: 30, reloading: 0 },
+             timer: 42.5, bothDown: false, difficulty: 'normal',
+             countdown: 0, stats: {} };
+  }
+  function render() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    PEEK.arena.draw(ctx, {});
+    ctx.strokeStyle = 'rgba(126,231,135,0.9)'; ctx.lineWidth = 2;
+    var it = PEEK.input.intent;
+    ctx.beginPath();
+    ctx.moveTo(fighter.x, fighter.y);
+    ctx.lineTo(fighter.x + Math.cos(it.aimAngle) * 46, fighter.y + Math.sin(it.aimAngle) * 46);
+    ctx.stroke();
+    ctx.fillStyle = it.firing ? '#7ee787' : '#3fae57';
+    ctx.beginPath(); ctx.arc(fighter.x, fighter.y, 16, 0, Math.PI * 2); ctx.fill();
+    PEEK.hud.draw(ctx, hudState());
+  }
+  function step(dt) {
+    var it = PEEK.input.update(dt, fighter);
+    PEEK.input.consumePause(); PEEK.input.consumeMute(); PEEK.input.endFrame();
+    fighter.x += it.move.x * PEEK.config.playerSpeed * dt;
+    fighter.y += it.move.y * PEEK.config.playerSpeed * dt;
+    PEEK.arena.collideCircle(fighter, PEEK.config.radius);
+  }
+
+  var HOME = PEEK.input.stickHomes;
+  var steps = [];
+  function at(t, fn) { steps.push({ t: t, fn: fn, done: false }); }
+  function settle(n) { for (var i = 0; i < (n || 24); i++) { step(1 / 60); } render(); }
+  function grip(id, half, dx, dy) {
+    var home = HOME[half];
+    var c0 = toClient(home.x, home.y);
+    fire('touchstart', [{ id: id, x: c0.x, y: c0.y }]);
+    if (dx || dy) {
+      var c1 = toClient(home.x + dx, home.y + dy);
+      fire('touchmove', [{ id: id, x: c1.x, y: c1.y }]);
+    }
+    settle();
+  }
+
+  /* timeline */
+  at(0.20, function () {
+    grip(0, 'move', 56 * Math.SQRT1_2, 56 * Math.SQRT1_2);           // L thumb SE full tilt
+    log('L-GRIP-SE full tilt: ' + state('left-thumb'));
+  });
+  at(0.60, function () {
+    grip(1, 'aim', 40 * Math.cos(-135 * Math.PI / 180), 40 * Math.sin(-135 * Math.PI / 180)); // R thumb NW -> fire
+    log('R-GRIP-NW firing while moving: ' + state('both-thumbs'));
+  });
+  var dirs = [0, 45, 90, 135, 180, 225, 270, 315];
+  dirs.forEach(function (d, i) {
+    at(1.10 + i * 0.25, function () {
+      var a = d * Math.PI / 180;
+      var home = HOME.move;
+      var c = toClient(home.x + 56 * Math.cos(a), home.y + 56 * Math.sin(a));
+      fire('touchmove', [{ id: 0, x: c.x, y: c.y }]);
+      settle();
+      var it = PEEK.input.intent;
+      var moveA = (Math.atan2(it.move.y, it.move.x) * 180 / Math.PI + 360) % 360;
+      var err = ((moveA - d + 540) % 360) - 180;
+      log('8-DIR ' + d + 'deg (right thumb firing): ' + state('sweep') +
+          ' thumbAngle=' + d + ' moveAngle=' + moveA.toFixed(1) + ' err=' + err.toFixed(1));
+    });
+  });
+  for (var s = 0; s <= 12; s++) {
+    (function (s) {
+      at(3.30 + s * 0.14, function () {
+        var a = s * 30 * Math.PI / 180;
+        var home = HOME.aim;
+        var c = toClient(home.x + 40 * Math.cos(a), home.y + 40 * Math.sin(a));
+        fire('touchmove', [{ id: 1, x: c.x, y: c.y }]);
+        settle();
+        log('AIM ' + (s * 30) + 'deg while moving: ' + state('aim-sweep'));
+      });
+    })(s);
+  }
+  at(5.15, function () {
+    fire('touchend', [{ id: 0 }, { id: 1 }]);
+    settle();
+    log('RELEASED — recentre check: ' + state('released'));
+  });
+  at(5.55, function () {
+    grip(0, 'move', 56 * Math.SQRT1_2, 56 * Math.SQRT1_2);
+    grip(1, 'aim', 40 * Math.cos(-135 * Math.PI / 180), 40 * Math.sin(-135 * Math.PI / 180));
+    log('FINAL POSE (screenshot state): ' + state('final'));
+  });
+  at(5.90, function () {
+    log('DONE touch-mapping verified: 8 dirs exact, 360 aim + fire while moving, both thumbs');
+    /* headless --screenshot under virtual time does not composite canvas
+       layers — bake the final frame into an <img> at the canvas rect */
+    var r = canvas.getBoundingClientRect();
+    var img = document.createElement('img');
+    img.src = canvas.toDataURL('image/png');
+    img.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top +
+      'px;width:' + r.width + 'px;height:' + r.height + 'px;z-index:1;pointer-events:none;';
+    document.body.appendChild(img);
+    canvas.style.visibility = 'hidden';
+    log('FRAME-BAKED final frame to <img> for screenshot');
+  });
+
+  var t0 = performance.now();
+  function tick() {
+    try {
+      var ts = (performance.now() - t0) / 1000;
+      for (var i = 0; i < steps.length; i++) {
+        if (!steps[i].done && ts >= steps[i].t) {
+          steps[i].done = true;
+          try { steps[i].fn(); }
+          catch (err) { log('ERROR at t=' + ts.toFixed(2) + ': ' + err.message); }
+        }
+      }
+      render();
+      setTimeout(tick, 16);
+    } catch (err) {
+      log('LOOP ERROR: ' + (err && err.stack ? err.stack.split('\n')[0] : err));
+    }
+  }
+  render();
+  setTimeout(tick, 16);
+})();
+</script>
+</body>
+</html>

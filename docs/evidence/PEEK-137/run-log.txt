@@ -1,0 +1,27 @@
+# PEEK-137 run log — 2026-12-13T09:09:37Z — node v24.22.2
+
+## Full repo suite (node --test)
+✔ scripted round ends by timeout when the bot never sees the player (462.366844ms)
+ℹ tests 130
+ℹ suites 0
+ℹ pass 130
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5806.564755
+
+## PEEK-137 suite (docs/evidence/PEEK-137/geom.test.js)
+✔ wide letterboxed element (fullscreen-style 844x303 box): drawn base maps exactly (12.38064ms)
+✔ 16:9 element centered in a landscape viewport: mapping unchanged and exact (4.616541ms)
+✔ portrait viewport (390x844, 16:9 strip at top): mapping exact (1.701897ms)
+✔ stretched portrait element (390x844 box, letterboxed content): mapping exact (1.357298ms)
+✔ right thumb turns 360 and fires while the left thumb moves (wide rect) (8.940153ms)
+✔ mouse aim maps through a wide letterboxed rect too (0.958599ms)
+✔ init pins object-fit contain so display and mapping never disagree (0.548669ms)
+✔ zero-size rect still falls back to identity (legacy fakes keep working) (0.551345ms)
+✔ legacy 960x540 fake rect: PEEK-136 grab semantics unchanged (0.871295ms)
+✔ debug overlay is hidden by default and shows touch/vector/intent when enabled (19.676541ms)
+ℹ tests 10
+ℹ pass 10
+ℹ fail 0

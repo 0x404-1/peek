@@ -51,6 +51,12 @@
  * and fullscreen resizes are handled without any cached state. None of
  * this changes twin-stick, WASD/mouse, gamepad or touch-button behaviour.
  *
+ * Letterbox-exact mapping (PEEK-137): toLogical inverts the displayed
+ * content box (uniform scale, centered — object-fit: contain), not the
+ * raw element box, so touches land on the drawn sticks even when the
+ * element is not 16:9; init() pins object-fit:contain to keep display
+ * and mapping in lockstep.
+ *
  * Fixed visible twin sticks (PEEK-136): the move base sits bottom-left and
  * the aim/fire base bottom-right (PEEK.input.stickHomes); the HUD draws
  * both whenever PEEK.input.touchCapable is true. A thumb landing on a base
@@ -507,9 +513,22 @@
     }
     var rect = c.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return { x: clientX, y: clientY };
+    /* PEEK-137: invert the DISPLAY geometry, not the element box. When the
+     * canvas element is not 16:9 (fullscreen UA styles, vendor wrappers,
+     * webview/embed players, transient dvh states), the browser shows the
+     * 960x540 bitmap letterboxed (object-fit: contain) inside that box; the
+     * old per-axis stretch then drifted the mapped touch off the drawn
+     * point — phone retest: left-stick angle wrong (phantom origin past the
+     * grab radius, diagonals off by 12.5deg, horizontal full tilt read as
+     * 0.58 speed) while the aim stick still swept 360deg. Uniform scale +
+     * centered content is the exact inverse of that display model, and is
+     * mathematically identical to the old stretch whenever the element
+     * already is 16:9. init() pins object-fit:contain on the canvas so the
+     * display model and this mapping can never disagree. */
+    var scale = Math.min(rect.width / W, rect.height / H);
     return {
-      x: (clientX - rect.left) * (W / rect.width),
-      y: (clientY - rect.top) * (H / rect.height)
+      x: (clientX - rect.left - (rect.width - W * scale) / 2) / scale,
+      y: (clientY - rect.top - (rect.height - H * scale) / 2) / scale
     };
   }
 
@@ -687,6 +706,12 @@
     canvas.style.touchAction = 'none';
     canvas.style.userSelect = 'none';
     canvas.style.webkitUserSelect = 'none';
+    /* PEEK-137: pin the display model to match toLogical(). A canvas whose
+     * element box ever stops being 16:9 (fullscreen UA styles, vendor
+     * wrappers, embeds) must letterbox its bitmap, not stretch it, or the
+     * touch mapping and the drawn sticks drift apart. No-op visually while
+     * the element box is 16:9. */
+    if (canvas.style) canvas.style.objectFit = 'contain';
 
     canvas.addEventListener('touchstart', domTouchStart, { passive: false });
     canvas.addEventListener('touchmove', domTouchMove, { passive: false });

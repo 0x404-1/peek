@@ -163,6 +163,58 @@
       ctx.fillStyle = live ? '#ffffff88' : '#ffffff1f';
       ctx.fill();
     }
+    if (touchDebug) touchDebugOverlay(ctx);
+  }
+
+  /* PEEK-137: temporary touch-mapping debug overlay — HIDDEN by default.
+   * Enable with ?debug=touch in the URL or PEEK.hud.setTouchDebug(true).
+   * Shows the raw touch point, stick origin/vector and the live Intent
+   * (move/aim/fire) so phone geometry (element-box vs drawn content) can
+   * be verified on device. Ships hidden; explicit opt-in only. */
+  let touchDebug = false;
+  try {
+    if (typeof location !== 'undefined' &&
+        /[?&]debug=touch\b/.test(location.search || '')) touchDebug = true;
+  } catch (err) { /* no location (Node tests) — stays off */ }
+  function setTouchDebug(v) { touchDebug = !!v; }
+
+  function touchDebugOverlay(ctx) {
+    const it = P.input.intent || { move: { x: 0, y: 0 }, aimAngle: 0, firing: false };
+    const st = P.input.sticks || {};
+    ctx.save();
+    ctx.font = '11px monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#050b13cc';
+    ctx.fillRect(8, 130, 244, 88);
+    ctx.strokeStyle = '#7ee78766';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(8, 130, 244, 88);
+    ctx.fillStyle = '#7ee787';
+    for (let i = 0; i < 2; i++) {
+      const key = i === 0 ? 'move' : 'aim';
+      const s = st[key];
+      if (!s || !s.active) {
+        ctx.fillText((i ? 'R' : 'L') + ' t(-) o(-) v(-)', 16, 150 + i * 20);
+        continue;
+      }
+      const tx = Math.round(s.ox + s.dx), ty = Math.round(s.oy + s.dy);
+      ctx.fillText((i ? 'R' : 'L') + ' t' + tx + ',' + ty +
+        ' o' + Math.round(s.ox) + ',' + Math.round(s.oy) +
+        ' v' + Math.round(s.dx) + ',' + Math.round(s.dy) +
+        ' |' + s.mag.toFixed(0) + '|', 16, 150 + i * 20);
+      ctx.strokeStyle = '#7ee787';
+      ctx.beginPath();                      // crosshair at the raw touch point
+      ctx.moveTo(tx - 9, ty); ctx.lineTo(tx + 9, ty);
+      ctx.moveTo(tx, ty - 9); ctx.lineTo(tx, ty + 9);
+      ctx.stroke();
+    }
+    const mm = it.move || { x: 0, y: 0 };
+    ctx.fillText('mv(' + mm.x.toFixed(2) + ',' + mm.y.toFixed(2) + ')|' +
+      Math.hypot(mm.x, mm.y).toFixed(2) + '| aim(' +
+      (it.aimAngle * 180 / Math.PI).toFixed(1) + ') ' +
+      (it.firing ? 'FIRE' : '---'), 16, 190);
+    ctx.restore();
   }
 
   // pointerMode returns to none/mouse between touches. Keep the controls
@@ -337,5 +389,5 @@
     text(ctx, label, 480, center - 20, 46, !diff ? white : diff > 0 ? mint : red);
     text(ctx, 'Next round in ' + Math.ceil(s.countdown), 480, center + 33, 21, dim);
   }
-  P.hud = {draw, titleChoice, menuChoice};
+  P.hud = {draw, titleChoice, menuChoice, setTouchDebug};
 })(window.PEEK);
