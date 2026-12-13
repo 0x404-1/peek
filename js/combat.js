@@ -34,6 +34,7 @@
   }
 
   function createFighter({x, y}, team, weapon = 'rifle') {
+    P.arena?.restoreDoors?.();   // PEEK-147: every round starts with fresh doors
     const f = {x, y, team, vx: 0, vy: 0, angle: team === 'bot' ? Math.PI : 0,
       alive: true, hp: c.hp, magazines: {}, cooldown: 0, burstPause: 0};
     equip(f, Object.hasOwn(c.weapons, weapon) ? weapon : 'rifle');
@@ -136,7 +137,10 @@
       const w = c.weapons[weapon];
       const step = (w.speed ?? c.bulletSpeed) * dt;
       const dx = Math.cos(b.angle), dy = Math.sin(b.angle);
-      let distance = P.arena?.rayHitWall?.(b, b.angle, step) ?? Infinity;
+      // PEEK-147 materials: rayWall reports WHICH wall (+ material) and the
+      // exit distance, so wood/doors can be penetrated and doors damaged.
+      const wh = P.arena?.rayWall?.(b, b.angle, step) ?? null;
+      let distance = wh ? wh.d : (P.arena?.rayHitWall?.(b, b.angle, step) ?? Infinity);
       let victim;
       // First circle entry along the segment, including grazing hits between frames.
       for (const f of fighters) {
@@ -163,8 +167,24 @@
         continue;
       }
       if (!victim) emit(events, 'wall', b);
-      if (w.splashRadius) explode(b, fighters, w, events);
-      else if (victim) hit(victim, w.damage, weapon, events);
+      // PEEK-147 material data: concrete/metal stop the bullet; wooden
+      // crates/doors are penetrable — the bullet carries on dealing HALF
+      // damage (wallbang); doors also take the bullet's damage and break
+      // open once their hp runs out (arena removes them from WALLS).
+      const onWall = !victim && wh && Math.abs(distance - wh.d) < 1e-9;
+      if (w.splashRadius) {
+        if (onWall) P.arena?.damageWall?.(wh.wall, w.damage);  // rockets chip doors
+        explode(b, fighters, w, events);
+      } else if (victim) {
+        hit(victim, b.pierced ? Math.ceil(w.damage / 2) : w.damage, weapon, events);
+      } else if (onWall && (wh.wall.material === 'wood' || wh.wall.material === 'door')) {
+        if (wh.wall.material === 'door') P.arena?.damageWall?.(wh.wall, w.damage);
+        b.pierced = true;                      // wallbang: half damage from here on
+        const carry = (wh.exit - wh.d) + 2;    // hop just past the slab
+        b.x += dx * carry;
+        b.y += dy * carry;
+        bullets[kept++] = b;                   // keep flying
+      }
     }
     bullets.length = kept;
   }

@@ -142,7 +142,7 @@
       text(ctx, wb.feel, wb.x + wb.w / 2, wb.y + 40, 10, sel ? '#083b31' : dim);
     }
     // PEEK-124 phone-readability contract: the WASD controls line stays >= 20px.
-    text(ctx, 'Left stick move · Bot mirrors your weapon · Stop to shoot straight · First to ' + c.winRounds,
+    text(ctx, 'Bot mirrors your weapon · Wood takes half damage · Doors break open · First to ' + c.winRounds,
       480, 517, 15, dim);
     text(ctx, 'WASD · Mouse or right stick aim+fire · R reload · P pause · M ' + (muted ? 'unmute' : 'mute'),
       480, 533, 20, dim);

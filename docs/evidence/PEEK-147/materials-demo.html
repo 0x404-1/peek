@@ -1,0 +1,90 @@
+<!doctype html>
+<!-- PEEK-147 phone QA: arena declutter + wall materials, honest QA render.
+     Loads the REAL js/config.js + js/arena.js and uses the PEEK-147
+     arena.draw(ctx) QA renderer: material-colored walls (concrete grey,
+     metal blue-grey, wood brown, door amber + hp gauge), spawn rings and
+     bot waypoints. ?map=yard|hall picks the map; &break=1 breaks both
+     doors via the real PEEK.arena.damageWall() before the frame is drawn,
+     proving "doors break open" opens new sightlines. A title + material
+     legend is painted onto the canvas so it lands in the screenshot.
+     844x390 headless Chrome (phone size), one baked frame. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>PEEK-147 materials demo</title>
+<link rel="stylesheet" href="../../../css/style.css">
+<style>html, body { touch-action: none; overscroll-behavior: none; }</style>
+</head>
+<body>
+<canvas width="960" height="540" aria-label="PEEK-147 demo"></canvas>
+<aside>Rotate for landscape play</aside>
+<script src="../../../js/config.js"></script>
+<script>
+/* PEEK-136 lesson: keep a rAF shim for consistency under virtual time. */
+window.requestAnimationFrame = function (fn) { setTimeout(function () { fn(performance.now()); }, 16); };
+</script>
+<script src="../../../js/arena.js"></script>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.querySelector('canvas');
+  var ctx = canvas.getContext('2d');
+  var q = location.search || '';
+  function get(k, d) { var m = new RegExp('[?&]' + k + '=([^&]*)').exec(q); return m ? m[1] : d; }
+  var map = get('map', 'yard') === 'hall' ? 'hall' : 'yard';
+  var broken = get('break', '0') === '1';
+  function log(s) { console.log('[trace] ' + s); }
+
+  function bake(tag) {
+    var r = canvas.getBoundingClientRect();
+    log('RECT ' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' +
+      Math.round(r.width) + 'x' + Math.round(r.height));
+    var img = document.createElement('img');
+    img.src = canvas.toDataURL('image/png');
+    img.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top +
+      'px;width:' + r.width + 'px;height:' + r.height + 'px;z-index:9;pointer-events:none;';
+    document.body.appendChild(img);
+    canvas.style.visibility = 'hidden';   // only the baked frame shows
+    log('FRAME-BAKED ' + tag);
+    log('DONE');
+  }
+
+  log('MAP ' + PEEK.arena.setMap(map) + ' walls=' + PEEK.arena.WALLS.length +
+      ' waypoints=' + PEEK.arena.WAYPOINTS.length);
+  if (broken) {
+    var doors = PEEK.arena.WALLS.filter(function (w) { return PEEK.arena.materialOf(w) === 'door'; });
+    doors.forEach(function (d) {
+      log('DOOR-BREAK {' + d.x + ',' + d.y + '} -> ' + PEEK.arena.damageWall(d, 999));
+    });
+    log('DOORS-LEFT ' + PEEK.arena.WALLS.filter(function (w) {
+      return PEEK.arena.materialOf(w) === 'door'; }).length);
+  }
+  PEEK.arena.draw(ctx, { waypoints: true });   // material colors + spawns + waypoints
+
+  // Title + material legend painted on the canvas so the bake carries it.
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 22px monospace';
+  ctx.fillStyle = '#e8f0ff';
+  ctx.fillText('PEEK-147 ' + PEEK.arena.mapName() + (broken ? ' - DOORS BROKEN' : ' - fresh'), 16, 30);
+  ctx.font = '13px monospace';
+  var mats = [['concrete', '#5d6b8c'], ['metal', '#7c93a8'], ['wood', '#a07a3a'], ['door', '#c99a4b']];
+  var lx = 16;
+  for (var i = 0; i < mats.length; i++) {
+    ctx.fillStyle = mats[i][1];
+    ctx.fillRect(lx, 40, 16, 16);
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(lx + 0.5, 40.5, 15, 15);
+    ctx.fillStyle = '#e8f0ff';
+    ctx.fillText(mats[i][0], lx + 21, 53);
+    lx += 21 + ctx.measureText(mats[i][0]).width + 16;
+  }
+  ctx.fillStyle = 'rgba(232,240,255,0.75)';
+  ctx.fillText('concrete/metal stop bullets - wood/door take half damage - doors break open', 16, 528);
+
+  setTimeout(function () { bake(map + (broken ? ' doors-broken' : ' fresh')); }, 1000);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,76 @@
+PEEK-147 browser console captures - headless Chrome, phone size 844x390
+========================================================================
+Setup (pipeline proven in PEEK-136/137/141 evidence):
+  - google-chrome --headless=new --no-sandbox --disable-gpu
+    --disable-dev-shm-usage --window-size=844,390
+    --run-all-compositor-stages-before-draw --virtual-time-budget=2500
+    --enable-logging=stderr --v=0 --screenshot=<png>
+  - Demo page docs/evidence/PEEK-147/materials-demo.html loads the REAL
+    js/config.js + js/arena.js. No PEEK stubs. rAF shimmed to
+    setTimeout(...,16) before arena loads (PEEK-136 lesson: rAF is not
+    reliably scheduled under virtual time).
+  - Four runs of the same page: ?map=yard|hall (fresh) and
+    ?map=yard|hall&break=1 (both doors broken through the REAL
+    PEEK.arena.damageWall(door, 999) API before the frame is drawn).
+  - Render is the PEEK-147 arena.draw(ctx, {waypoints:true}) QA renderer:
+    material-colored walls (concrete grey / metal blue-grey / wood brown /
+    door amber + hp gauge strip), green/red spawn rings and the bot
+    waypoint dots. A title + material legend is painted on the canvas so
+    the screenshot is self-describing.
+  - At pose time the frame is baked: canvas.toDataURL() into a
+    position:fixed <img> placed at the canvas rect, then the canvas is
+    hidden, so exactly one composited frame is screenshotted.
+  - Headless content box: 539x303 at (153,0) inside the 844x390 viewport
+    (CSS letterboxed 16:9 under the headless dvh quirk) - same phone-size
+    layout as on device.
+  - Lines below are the "[trace]" console.log lines from stderr
+    (quotes stripped, per-line file url suffix removed).
+
+--- YARD fresh (?map=yard) -> yard-844x390.png ---
+MAP yard walls=10 waypoints=13
+RECT 153,0 539x303
+FRAME-BAKED yard fresh
+DONE
+
+--- YARD doors broken (?map=yard&break=1) -> yard-broken-844x390.png ---
+MAP yard walls=10 waypoints=13
+DOOR-BREAK {350,240} -> broken
+DOOR-BREAK {570,240} -> broken
+DOORS-LEFT 0
+RECT 153,0 539x303
+FRAME-BAKED yard doors-broken
+DONE
+
+--- HALL fresh (?map=hall) -> hall-844x390.png ---
+MAP hall walls=11 waypoints=12
+RECT 153,0 539x303
+FRAME-BAKED hall fresh
+DONE
+
+--- HALL doors broken (?map=hall&break=1) -> hall-broken-844x390.png ---
+MAP hall walls=11 waypoints=12
+DOOR-BREAK {430,120} -> broken
+DOOR-BREAK {470,350} -> broken
+DOORS-LEFT 0
+RECT 153,0 539x303
+FRAME-BAKED hall doors-broken
+DONE
+
+Visual read of the four PNGs:
+  - yard fresh: 10 walls - grey concrete peek corners (NW/SE), blue-grey
+    metal spawn covers, brown wood centre crates (N/S), two amber doors
+    with hp gauges closing the centre lane. Clean N-S lane through mid
+    field, no mid-field crate cluster, no side peek walls.
+  - yard broken: both amber doors gone; the centre lane is open.
+  - hall fresh: 11 walls - grey concrete centre block and side peeks,
+    blue-grey metal spawn covers, brown wood crates, amber door pillars
+    (with hp gauges) north and south of the centre block.
+  - hall broken: both amber pillars gone; vertical cut-throughs north and
+    south of the centre block are open.
+
+Known limitation (main.js is not owned in PEEK-147): the in-match
+renderer paints all walls through one cover() style and bakes scenery
+once at load, so material tints are only visible in this QA renderer;
+a broken door stays drawn in-game until the page rebuilds. Bot
+navigation is unaffected (waypoints unchanged, doors only open MORE
+space and waypoints never sit inside a door rect).

@@ -1,0 +1,63 @@
+PEEK-147 test run log
+=====================
+Date: 2026-12-13   Node: v24.22.2
+
+Full suite (node --test, repo root, after pull of origin main incl.
+PEEK-142 bot.js + PEEK-146 auto-fire + PEEK-148 personalities):
+  tests 191 / pass 191 / fail 0 / cancelled 0 / skipped 0
+  (178 pre-existing after the PEEK-148 pull + 13 new PEEK-147
+  materials.test.js)
+
+PEEK-147 suite (docs/evidence/PEEK-147/materials.test.js):
+  tests 13 / pass 13 / fail 0
+
+Bootstrap note for the new suite (cost us a debug round):
+  js/arena.js attaches to globalThis.PEEK while js/config.js,
+  js/combat.js and js/hud.js attach to window.PEEK. With the naive
+  test head `global.window = {}` the two roots are DIFFERENT objects
+  and `global.PEEK` only ever holds config/arena, so combat/hud came
+  out undefined ("Cannot read properties of undefined (reading
+  'updateBullets')"). Fixed by unifying the roots BEFORE the requires:
+      global.window = globalThis;
+  then destructuring from global.window.PEEK. One PEEK, all modules.
+
+What the 13 tests cover (real modules, only audio/input shimmed):
+  1. yard declutter: exactly 10 walls (mid crates + side peeks gone)
+  2. hall declutter: exactly 11 walls (two mid crates gone)
+  3. materials in use + mirrored fairly + doors carry hp 100/maxHp 100
+  4. bot waypoints valid on BOTH maps: clear, unique, LOS-connected
+     to both spawns
+  5. yard doors block the lane; breaking both opens the straight sight
+  6. hall: breaking a door opens a fresh vertical cut-through
+  7. doors take bullet damage, break after 100, restoreDoors() resets
+  8. per-round restore: combat.createFighter() restores doors
+  9. wallbang: bullets pass through wooden crates, half damage
+     (rifle 22 -> 11, sniper 100 -> 50)
+ 10. wallbang control: concrete stops clean (1 wall event, 0 damage),
+     clear lane deals full damage, metal stops too
+ 11. rockets detonate on the door and break it outright (100 dmg)
+ 12. rayWall contract: {d, exit, material, wall}; d === rayHitWall;
+     maxDist respected
+ 13. hud title: "Wood takes half damage" and "Doors break open" on the
+     title hint line, weapon row still drawn
+
+Legacy suites re-checked after the layout change (all green):
+  - tests/logic.test.js (8/8): its fixture crate {230,110,60,60} was
+    kept concrete, so rayHitWall expectations are untouched
+  - docs/evidence/PEEK-102/arena-input.test.js: yard LOS/ray fixtures
+    preserved (shutter rects byte-identical, centre crates still block
+    the {480,100}->{480,440} line, spawn-to-spawn LOS still blocked)
+  - docs/evidence/PEEK-133/maps.test.js: shutters filter (w40 x h60,
+    count 2) matches the doors; hall centre-symmetric block filter
+    count 1; wall counts within 10..16; waypoints 10..14
+  - docs/evidence/PEEK-126/arena.test.js: layout-agnostic (dims only)
+  - docs/evidence/PEEK-148 sim: not auto-run by node --test (only
+    *.test.js patterns); waypoints unchanged so personalities are
+    unaffected
+
+Screenshots (844x390 headless Chrome, one baked frame each):
+  yard-844x390.png           fresh yard QA render, 10 walls, 13 waypoints
+  yard-broken-844x390.png    both doors broken via real damageWall API
+  hall-844x390.png           fresh hall QA render, 11 walls, 12 waypoints
+  hall-broken-844x390.png    both door pillars broken
+  Traces + visual read: browser-console.txt
