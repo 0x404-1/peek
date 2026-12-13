@@ -1,0 +1,66 @@
+# remove the temporary PEEK mapping that lived on the LP node
+# date: 2026-12-13T09:30:06Z
+
+$ LP 'funnel status --json' (before)
+{
+  "TCP": {
+    "443": {
+      "HTTPS": true
+    },
+    "8443": {
+      "HTTPS": true
+    }
+  },
+  "Web": {
+    "learning-playground.tail200d32.ts.net:443": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://127.0.0.1:8080"
+        }
+      }
+    },
+    "learning-playground.tail200d32.ts.net:8443": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://127.0.0.1:8100"
+        }
+      }
+    }
+  },
+  "AllowFunnel": {
+    "learning-playground.tail200d32.ts.net:443": true,
+    "learning-playground.tail200d32.ts.net:8443": true
+  }
+}
+
+$ LP 'funnel --https=8443 off'   # only 8443, never 443
+
+$ LP 'funnel status --json' (after)
+{
+  "TCP": {
+    "443": {
+      "HTTPS": true
+    }
+  },
+  "Web": {
+    "learning-playground.tail200d32.ts.net:443": {
+      "Handlers": {
+        "/": {
+          "Proxy": "http://127.0.0.1:8080"
+        }
+      }
+    }
+  },
+  "AllowFunnel": {
+    "learning-playground.tail200d32.ts.net:443": true
+  }
+}
+
+$ curl LP :443      (must stay 200)
+200
+$ curl LP :8443     (must now fail)
+curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading
+000
+(gone)
+$ curl peek :443    (must be 200)
+200

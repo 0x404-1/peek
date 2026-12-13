@@ -1,0 +1,16 @@
+# PEEK-138 dedicated node — refresh keeps the URL
+# date: 2026-12-13T09:31:09Z  repo HEAD: 34882f3
+
+$ bash scripts/tailscale-funnel.sh refresh
+Staging the PEEK app in /home/x/.local/share/peek/tailscale/share ...
+Staged index.html, css/ and js/ only (no .git, docs or tests).
+Static server already running on 127.0.0.1:8100 (pid 153340).
+Funnel :443 still points at http://127.0.0.1:8100.
+
+Updated. Public link unchanged: https://peek.tail200d32.ts.net/
+Friend: refresh the browser (hard refresh if it looks cached).
+
+$ curl -s https://peek.tail200d32.ts.net/build.txt
+PEEK share build
+time: 2026-12-13T09:31:09Z
+commit: 34882f3

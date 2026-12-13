@@ -1,0 +1,13 @@
+# PEEK-138 follow-up — dedicated node 'peek'
+# date: 2026-12-13T09:28:52Z  repo HEAD: 34882f3
+
+$ bash scripts/tailscale-funnel.sh start
+Staging the PEEK app in /home/x/.local/share/peek/tailscale/share ...
+Staged index.html, css/ and js/ only (no .git, docs or tests).
+Static server already running on 127.0.0.1:8100 (pid 153340).
+Publishing PEEK through Funnel :443 on peek.tail200d32.ts.net ...
+PEEK Funnel: https://peek.tail200d32.ts.net/
+
+Public link: https://peek.tail200d32.ts.net/
+Local copy:  http://127.0.0.1:8100/
+Friend: open the public link. After an update run: bash scripts/tailscale-funnel.sh refresh
