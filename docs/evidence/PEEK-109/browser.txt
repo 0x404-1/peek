@@ -1,0 +1,16 @@
+PEEK-109 • Browser input checks
+PASS Enter starts play after countdown
+PASS KeyW moves player
+PASS KeyA moves player
+PASS KeyS moves player
+PASS KeyD moves player
+PASS mouse aims up and fires
+PASS pause and mute ignore repeats
+PASS Escape resumes and M unmutes once
+PASS twin-stick moves right, aims down and fires
+PASS releasing both sticks stops movement and fire
+PASS R starts reload and endFrame clears the edge
+
+Open input.html in a browser to repeat. Uses synthetic DOM events, fixed frames,
+real game modules and HUD/audio observers. Main at 00b7897 lacks index.html,
+HUD and audio. Physical touch and audible output remain unverified.

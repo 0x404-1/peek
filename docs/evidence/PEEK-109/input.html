@@ -1,0 +1,82 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-109 input integration</title>
+<style>body{background:#101c29;color:#57efce}canvas{width:min(96vw,960px)}</style>
+<pre id="results">PEEK-109 • Browser input checks
+</pre>
+<canvas></canvas>
+<script src="../../../js/config.js"></script>
+<script src="../../../js/arena.js"></script>
+<script src="../../../js/input.js"></script>
+<script src="../../../js/combat.js"></script>
+<script src="../../../js/bot.js"></script>
+<script>
+// Drive the real loop with fixed frame times. Observe state via the HUD contract.
+let frame, state, now = 0, toggles = 0;
+window.requestAnimationFrame = fn => { frame = fn; };
+PEEK.hud = {draw(ctx, s) { state = s; }};
+PEEK.audio = {toggleMute() { toggles++; }};
+</script>
+<script src="../../../js/main.js"></script>
+<script>
+const canvas = document.querySelector('canvas');
+const report = document.querySelector('#results');
+function check(ok, label) {
+  report.textContent += (ok ? 'PASS ' : 'FAIL ') + label + '\n';
+  if (!ok) throw Error(label);
+}
+function tick(n = 1) {
+  for (let i = 0; i < n; i++) frame(now += 50);
+}
+function key(code, type = 'keydown', repeat = false) {
+  window.dispatchEvent(new KeyboardEvent(type, {code, key: code, repeat}));
+}
+function touch(type, coords) {
+  const r = canvas.getBoundingClientRect();
+  const changedTouches = coords.map(([x,y], identifier) => new Touch({
+    identifier, target: canvas, clientX: r.left + x*r.width/960, clientY: r.top + y*r.height/540
+  }));
+  canvas.dispatchEvent(new TouchEvent(type, {changedTouches, cancelable:true}));
+}
+tick();
+key('Enter');
+tick(60);
+const p = state.player;
+check(state.phase === 'play', 'Enter starts play after countdown');
+for (const [code, axis, sign] of [['KeyW','y',-1],['KeyA','x',-1],['KeyS','y',1],['KeyD','x',1]]) {
+  const before = p[axis];
+  key(code);
+  tick();
+  key(code, 'keyup');
+  check(sign * (p[axis] - before) > 0, code + ' moves player');
+}
+const r = canvas.getBoundingClientRect();
+canvas.dispatchEvent(new MouseEvent('mousedown', {clientX:r.left+r.width/2,clientY:r.top+5}));
+tick();
+window.dispatchEvent(new MouseEvent('mouseup'));
+check(p.angle < -0.1 && p.ammo === 29, 'mouse aims up and fires');
+key('KeyP');
+key('KeyM');
+tick();
+key('KeyP','keydown',true);
+key('KeyM','keydown',true);
+tick(4);
+check(state.phase === 'paused' && state.muted && toggles === 1, 'pause and mute ignore repeats');
+key('KeyP','keyup');
+key('KeyM','keyup');
+key('Escape');
+key('KeyM');
+tick(3);
+check(state.phase === 'play' && !state.muted && toggles === 2, 'Escape resumes and M unmutes once');
+const x = p.x;
+touch('touchstart', [[100,300],[700,300]]);
+touch('touchmove', [[170,300],[700,370]]);
+tick();
+check(p.x > x && Math.abs(p.angle - Math.PI/2) < 0.01 && p.ammo === 28, 'twin-stick moves right, aims down and fires');
+touch('touchend', [[170,300],[700,370]]);
+tick(4);
+check(p.vx === 0 && p.ammo === 28, 'releasing both sticks stops movement and fire');
+key('KeyR');
+tick();
+check(p.reloading > 0 && !PEEK.input.intent.reload, 'R starts reload and endFrame clears the edge');
+</script>

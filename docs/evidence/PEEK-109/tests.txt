@@ -1,0 +1,35 @@
+✔ tap cone, moving spray cap, recovery, reload and arena collision (4.192698ms)
+✔ wall occludes target, swept grazing hit, death once (3.018032ms)
+✔ dummy match, pause, capped frame, first to five and restart (85.188875ms)
+✔ arena exports the frozen contract surface (3.280723ms)
+✔ walls are valid rects inside the map bounds (0.586475ms)
+✔ map is 180-degree rotationally symmetric (fair duel) (0.682076ms)
+✔ spawns are at opposite ends and clear of every wall (0.442901ms)
+✔ 10-14 waypoints, reachable (>=16px from walls, inside bounds) (1.002112ms)
+✔ LOS: open lane spawn-to-spawn is clear; walls block cross-map shots (0.64278ms)
+✔ collideCircle: cannot overlap any wall or leave bounds (123.560764ms)
+✔ collideCircle mutates in place, returns same ref, no drift when resting on a wall (0.342315ms)
+✔ rayHitWall: distances, Infinity down the lane, maxDist respected (0.603472ms)
+✔ arena.draw works with a stub ctx (QA helper) (1.128566ms)
+✔ initial intent matches the frozen Intent shape (2.447041ms)
+✔ WASD: normalized move, diagonals included, releases to zero (0.39878ms)
+✔ R reload is a one-shot edge (endFrame) and self-expires via TTL (0.320802ms)
+✔ P / Esc / M produce edge flags, repeat-guarded, consumed once (0.371952ms)
+✔ mouse: aims at player, hold LMB fires, release stops (0.396332ms)
+✔ mouse aim works via setPlayer without per-frame player arg (0.209919ms)
+✔ twin-stick touch: both thumbs at once (move + aim + fire) (1.337409ms)
+✔ touch: aim stick below deadzone neither aims nor fires (0.487531ms)
+✔ touch: left half moves, right half aims, occupied half ignores extra finger (0.479847ms)
+✔ touch move overrides keyboard, keyboard resumes after release (0.500294ms)
+✔ stick visuals expose HUD-ready data (0.226806ms)
+✔ pointerMode transitions touch -> mouse -> touch (0.166531ms)
+✔ update() returns the live intent object (stable identity) (0.108577ms)
+✔ releaseAll clears keys/sticks/mouse (used on blur) (0.162842ms)
+ℹ tests 27
+ℹ suites 0
+ℹ pass 27
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 322.170191
