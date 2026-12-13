@@ -1,0 +1,32 @@
+✔ arena exports the frozen contract surface (1.884966ms)
+✔ walls are valid rects inside the map bounds (0.320674ms)
+✔ map is 180-degree rotationally symmetric (fair duel) (0.544411ms)
+✔ spawns are at opposite ends and clear of every wall (0.37083ms)
+✔ 10-14 waypoints, reachable (>=16px from walls, inside bounds) (0.609509ms)
+✔ LOS: open lane spawn-to-spawn is clear; walls block cross-map shots (0.465649ms)
+✔ collideCircle: cannot overlap any wall or leave bounds (45.272757ms)
+✔ collideCircle mutates in place, returns same ref, no drift when resting on a wall (0.285951ms)
+✔ rayHitWall: distances, Infinity down the lane, maxDist respected (0.659284ms)
+✔ arena.draw works with a stub ctx (QA helper) (0.902083ms)
+✔ initial intent matches the frozen Intent shape (1.607349ms)
+✔ WASD: normalized move, diagonals included, releases to zero (0.298315ms)
+✔ R reload is a one-shot edge (endFrame) and self-expires via TTL (0.293449ms)
+✔ P / Esc / M produce edge flags, repeat-guarded, consumed once (0.26431ms)
+✔ mouse: aims at player, hold LMB fires, release stops (0.316065ms)
+✔ mouse aim works via setPlayer without per-frame player arg (0.258295ms)
+✔ twin-stick touch: both thumbs at once (move + aim + fire) (0.639058ms)
+✔ touch: aim stick below deadzone neither aims nor fires (0.192954ms)
+✔ touch: left half moves, right half aims, occupied half ignores extra finger (0.210432ms)
+✔ touch move overrides keyboard, keyboard resumes after release (0.28966ms)
+✔ stick visuals expose HUD-ready data (0.188049ms)
+✔ pointerMode transitions touch -> mouse -> touch (0.146793ms)
+✔ update() returns the live intent object (stable identity) (0.104457ms)
+✔ releaseAll clears keys/sticks/mouse (used on blur) (0.157701ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 158.459994

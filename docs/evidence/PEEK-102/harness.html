@@ -1,0 +1,147 @@
+<!doctype html>
+<!-- PEEK-102 evidence: QA harness for js/arena.js + js/input.js only.
+     NOT the game page (index.html belongs to PEEK-104). Loads the two
+     owned modules with a config fallback so it runs before the merge. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>PEEK-102 harness — arena + input (QA)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e14; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  #tag   { position: fixed; left: 8px;  top: 6px;  color: #7ee787; font: 12px/1.4 monospace; pointer-events: none; z-index: 2; text-shadow: 0 1px 2px #000; }
+  #flags { position: fixed; right: 8px; top: 6px;  color: #79c0ff; font: 12px/1.4 monospace; pointer-events: none; z-index: 2; text-align: right; text-shadow: 0 1px 2px #000; }
+  #help  { position: fixed; left: 8px;  bottom: 6px; color: #8b93a7; font: 11px/1.4 monospace; pointer-events: none; z-index: 2; text-shadow: 0 1px 2px #000; }
+</style>
+</head>
+<body>
+<div id="tag">PEEK-102 harness (QA only) — arena + input</div>
+<div id="flags"></div>
+<div id="help">touch: left half = move stick, right half = aim+fire &nbsp;|&nbsp; WASD + mouse-hold &nbsp;|&nbsp; R reload, P/Esc pause, M mute</div>
+<script>
+  /* config fallback — remove once PEEK-101's js/config.js is merged */
+  window.PEEK = window.PEEK || {};
+  if (!PEEK.config) PEEK.config = { W: 960, H: 540, playerSpeed: 210, botSpeed: 200,
+    radius: 16, hp: 100, damage: 34, mag: 30, reloadTime: 1.4, fireInterval: 0.13,
+    bulletSpeed: 720, roundTime: 60, winRounds: 5 };
+</script>
+<script src="../../../js/arena.js"></script>
+<script src="../../../js/input.js"></script>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.createElement('canvas');
+  document.body.appendChild(canvas);
+  var ctx = canvas.getContext('2d');
+
+  var W = PEEK.config.W, H = PEEK.config.H;
+  var fighter = { x: PEEK.arena.SPAWNS.player.x, y: PEEK.arena.SPAWNS.player.y,
+                  angle: 0, reloading: false };
+  PEEK.input.setPlayer(fighter);
+  PEEK.input.init(canvas);
+
+  function fit() {
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.floor(innerWidth * dpr);
+    canvas.height = Math.floor(innerHeight * dpr);
+  }
+  addEventListener('resize', fit);
+  fit();
+
+  /* ------- simulated demos for headless QA screenshots (?demo=touch|mouse) */
+  var demo = new URLSearchParams(location.search).get('demo') || '';
+  function runDemo() {
+    var t = PEEK.input._test;
+    if (demo === 'touch') {
+      /* left thumb: move stick right-down; right thumb: aim up-left past deadzone (fires) */
+      t.touchStart([{ id: 1, x: 140, y: 430 }, { id: 2, x: 820, y: 430 }]);
+      t.touchMove([{ id: 1, x: 196, y: 466 }, { id: 2, x: 749, y: 359 }]);
+    } else if (demo === 'mouse') {
+      t.mouseMove(640, 150);
+      t.mouseDown(640, 150, 0);
+    }
+  }
+  runDemo();
+
+  /* ---------------------------------------------------------------- loop */
+  var last = performance.now();
+  var pausedFlash = 0, mutedFlash = 0;
+  function loop(now) {
+    var dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+
+    var it = PEEK.input.update(dt, fighter);
+    if (PEEK.input.consumePause()) pausedFlash = 1.2;
+    if (PEEK.input.consumeMute())  mutedFlash = 1.2;
+    PEEK.input.endFrame();
+
+    /* move the fighter with the intent + arena collision (contract use) */
+    var spd = PEEK.config.playerSpeed;
+    fighter.x += it.move.x * spd * dt;
+    fighter.y += it.move.y * spd * dt;
+    PEEK.arena.collideCircle(fighter, PEEK.config.radius);
+    fighter.angle = it.aimAngle;
+    if (pausedFlash > 0) pausedFlash -= dt;
+    if (mutedFlash > 0) mutedFlash -= dt;
+
+    /* ---------------------------- render ---------------------------- */
+    var dpr = window.devicePixelRatio || 1;
+    var scale = Math.min((canvas.width / dpr) / W, (canvas.height / dpr) / H);
+    var ox = ((canvas.width / dpr) - W * scale) / 2;
+    var oy = ((canvas.height / dpr) - H * scale) / 2;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+
+    PEEK.arena.draw(ctx, { waypoints: true });
+
+    /* fighter + aim line */
+    ctx.strokeStyle = 'rgba(126,231,135,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(fighter.x, fighter.y);
+    ctx.lineTo(fighter.x + Math.cos(fighter.angle) * 46, fighter.y + Math.sin(fighter.angle) * 46);
+    ctx.stroke();
+    ctx.fillStyle = it.firing ? '#7ee787' : '#3fae57';
+    ctx.beginPath(); ctx.arc(fighter.x, fighter.y, PEEK.config.radius, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(fighter.x, fighter.y, PEEK.config.radius, 0, Math.PI * 2); ctx.stroke();
+    if (it.reload) {
+      ctx.strokeStyle = '#f0c674'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(fighter.x, fighter.y, 24, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+    }
+
+    /* twin-stick visuals (exactly what PEEK-104's HUD should read) */
+    var sticks = PEEK.input.sticks;
+    ['move', 'aim'].forEach(function (k) {
+      var s = sticks[k];
+      if (!s.active) return;
+      ctx.strokeStyle = k === 'move' ? 'rgba(121,192,255,0.8)' : 'rgba(242,100,100,0.8)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(s.ox, s.oy, s.radius, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(s.ox, s.oy, s.deadzone, 0, Math.PI * 2); ctx.stroke();
+      var mag = Math.min(1, s.mag / s.radius);
+      var ang = Math.atan2(s.dy, s.dx);
+      var kx = s.ox + Math.cos(ang) * s.mag, ky = s.oy + Math.sin(ang) * s.mag;
+      ctx.fillStyle = k === 'move' ? 'rgba(121,192,255,0.9)' : 'rgba(242,100,100,0.9)';
+      ctx.beginPath(); ctx.arc(kx, ky, 18, 0, Math.PI * 2); ctx.fill();
+    });
+
+    /* status text (DOM overlay, unscaled) */
+    document.getElementById('flags').textContent =
+      'mode=' + PEEK.input.pointerMode +
+      '  move=(' + it.move.x.toFixed(2) + ',' + it.move.y.toFixed(2) + ')' +
+      '  aim=' + (it.aimAngle * 180 / Math.PI).toFixed(0) + 'deg' +
+      '  fire=' + it.firing + '  reload=' + it.reload +
+      (pausedFlash > 0 ? '  || PAUSED' : '') +
+      (mutedFlash > 0 ? '  [M] MUTED' : '');
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
