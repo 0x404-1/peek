@@ -443,10 +443,35 @@
     if (paused && touch) buttons(ctx, s);
   }
 
+  // Both sides continuously supply an aim angle, including between shots.
+  function scope(ctx, f, color) {
+    if (f.weapon !== 'sniper' || !f.alive || f.reloading || !P.arena?.rayHitWall) return;
+    const dx = Math.cos(f.angle), dy = Math.sin(f.angle);
+    const edgeX = dx ? (dx > 0 ? c.W - f.x : -f.x) / dx : Infinity;
+    const edgeY = dy ? (dy > 0 ? c.H - f.y : -f.y) / dy : Infinity;
+    const edge = Math.min(edgeX, edgeY);
+    const end = Math.min(edge, P.arena.rayHitWall(f, f.angle, edge));
+    const muzzle = 33;
+    if (end <= muzzle) return;
+    ctx.save();
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(f.x + dx * muzzle, f.y + dy * muzzle);
+    ctx.lineTo(f.x + dx * end, f.y + dy * end);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function draw(ctx, s) {
     P.effects?.track?.(s);
     if (s.phase === 'title') return title(ctx, s.muted);
     if (s.phase === 'countdown') box(ctx, 0, 0, c.W, c.H, '#050b1380');
+    if (s.phase === 'play' && s.player.alive && s.bot.alive) {
+      scope(ctx, s.player, mint);
+      scope(ctx, s.bot, red);
+    }
     status(ctx, s);
     const touch = touchUI && P.input?.buttons?.length;
     if (s.phase === 'play' || s.phase === 'countdown') sticks(ctx);
