@@ -17,13 +17,13 @@ test('tap cone, moving spray cap, recovery, reload and arena collision', () => {
   for(let i=0;i<3;i++) tick({move,firing:true});
   assert.equal(f.x,16);
   assert.ok(Math.abs(f.spread-0.1)<1e-9);
-  for(let i=0;i<20;i++) tick({move,firing:true});
+  for(let i=0;i<15;i++) tick({move,firing:true});
   assert.equal(f.spread,0.22);
-  assert.equal(shots.length,12);
+  assert.equal(shots.length,10);
   tick({move,firing:true});
-  assert.equal(shots.length,13);
+  assert.equal(shots.length,10);
   tick({move});
-  assert.equal(f.spread,0.2025);
+  assert.ok(Math.abs(f.spread - .185) < 1e-9);
   tick({reload:true});
   assert.equal(f.reloading,1.4);
   for(let i=0;i<28;i++) tick({});

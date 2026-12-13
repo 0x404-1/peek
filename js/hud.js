@@ -40,7 +40,28 @@
   function weaponChoice() { return weapon; }
   function weaponList() { return WEAPONS.map(w => w.name); }
 
+  const titleToggle = {x: 680, y: 24, w: 256, h: 58};
+  const pauseToggle = {x: 322, y: 402, w: 316, h: 54};
+
+  function toggleAt(b, x, y) {
+    if (x < b.x || x >= b.x + b.w || y < b.y || y >= b.y + b.h) return false;
+    P.input?.toggleAutoFire?.();
+    return true;
+  }
+
+  function drawToggle(ctx, b) {
+    const on = P.input?.autoFire;
+    box(ctx, b.x, b.y, b.w, b.h, '#22374b');
+    text(ctx, 'AUTO-FIRE', b.x + 18, b.y + b.h / 2, 21, white, 'left');
+    box(ctx, b.x + b.w - 88, b.y + 8, 80, b.h - 16, on ? mint : '#101e30');
+    text(ctx, on ? 'ON' : 'OFF', b.x + b.w - 48, b.y + b.h / 2, 21, on ? ink : dim);
+  }
+
   function titleChoice(x, y) {
+    if (toggleAt(titleToggle, x, y)) {
+      P.audio?.play?.('click');
+      return;
+    }
     const wb = weaponChoices.find(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
     if (wb) {                               // a weapon pick is not a match start
       weapon = wb.name;
@@ -80,6 +101,7 @@
 
   function title(ctx, muted) {
     box(ctx, 0, 0, c.W, c.H, '#06101e');
+    drawToggle(ctx, titleToggle);
     text(ctx, 'Stop. Aim. Fire.', 480, 78, 16, mint);
     ctx.save();
     ctx.translate(480, 166);
@@ -165,6 +187,7 @@
     // PEEK-141: live magazine and reload stats come from the weapon profile
     // (PEEK-140); fighters without a weapon keep the legacy board values.
     const w = c.weapons[p.weapon] || c;
+    const mag = p.weapon ? c.capacity(p.weapon, P.input?.autoFire) : w.mag;
     const rockets = p.weapon === 'bazooka';
     let x = 480;
     if (blocksAmmo(p, x) || blocksAmmo(s.bot, x)) {
@@ -173,15 +196,18 @@
     box(ctx, x - 84, 494, 168, 38, '#06101e99');
     text(ctx, rockets ? 'BAZOOKA' : p.weapon ? p.weapon.toUpperCase() : 'AMMO',
       x - 76, 506, 11, mint, 'left');
-    if (p.reloading) {
+    if (p.burstPause && p.weapon === 'rifle' && !p.reloading) {
+      text(ctx, 'BURST PAUSE', x + 76, 506, 14, '#ffe497', 'right');
+      box(ctx, x - 76, 522, 152 * (1 - p.burstPause / c.rifleBurst.pause), 5, '#ffe497');
+    } else if (p.reloading) {
       text(ctx, 'RELOADING', x + 76, 506, 11, '#abc0d5', 'right');
       box(ctx, x - 76, 522, 152 * (1 - p.reloading / w.reloadTime), 5, mint);
     } else {
-      text(ctx, p.ammo + ' / ' + w.mag + (rockets ? ' rockets' : ''),
-        x + 76, 506, 12, p.ammo <= Math.min(5, w.mag) ? red : white, 'right');
-      const pitch = Math.min(4, 152 / w.mag);
-      for (let i = 0; i < w.mag; i++) {
-        box(ctx, x + 76 - (w.mag - i) * pitch + (pitch - 2), 517, 2, 13,
+      text(ctx, Math.min(p.ammo, mag) + ' / ' + mag + (rockets ? ' rockets' : ''),
+        x + 76, 506, 12, p.ammo <= Math.min(5, mag) ? red : white, 'right');
+      const pitch = Math.min(4, 152 / mag);
+      for (let i = 0; i < mag; i++) {
+        box(ctx, x + 76 - (mag - i) * pitch + (pitch - 2), 517, 2, 13,
           i < p.ammo ? mint : '#526980');
       }
     }
@@ -367,6 +393,7 @@
   const menuLeft = (c.W - menuWidth) / 2, menuHeight = 60;
 
   function menuChoice(phase, x, y) {
+    if (phase === 'paused' && toggleAt(pauseToggle, x, y)) return 'toggleAutoFire';
     if (x < menuLeft || x >= menuLeft + menuWidth) return;
     return menus[phase]?.find(b => y >= b.y && y < b.y + menuHeight)?.action;
   }
@@ -395,9 +422,10 @@
     box(ctx, 0, 58, c.W, c.H - 58, '#050b1399');
     const width = paused ? 396 : 648;
     const left = (c.W - width) / 2;
-    box(ctx, left, 86, width, paused ? 368 : 350, '#0a1929fa');
+    box(ctx, left, 86, width, paused ? 420 : 350, '#0a1929fa');
     box(ctx, left, 86, width, 4, accent);
     if (paused) {
+      drawToggle(ctx, pauseToggle);
       text(ctx, 'PAUSED', 480, 139, 40);
     } else {
       const score = s.score.player + ' – ' + s.score.bot;
@@ -411,7 +439,7 @@
     });
     const difficulty = s.difficulty.toUpperCase();
     const hint = paused && !touch ? 'P or Esc to resume' : difficulty + '  /  FIRST TO ' + c.winRounds;
-    text(ctx, hint, 480, paused ? 420 : 408, 20, dim);
+    text(ctx, hint, 480, paused ? 480 : 408, 20, dim);
     if (paused && touch) buttons(ctx, s);
   }
 

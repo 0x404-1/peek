@@ -26,7 +26,8 @@ for (const [weapon, interval, damage, mag, pellets = 1] of [
     assert.equal(target.alive, damage !== 100);
     assert.equal(f.hp, weapon === 'bazooka' ? 25 : 100);
     for (let i = 1; i < mag; i++) {
-      for (let j = 1; j < Math.round(interval * 100); j++) tick(.01);
+      const gap = weapon === "rifle" && i % 10 === 0 ? .6 : interval;
+      for (let j = 1; j < Math.round(gap * 100); j++) tick(.01);
       assert.equal(f.ammo, mag - i);
       tick(.01);
       assert.equal(f.ammo, mag - i - 1);
