@@ -1,0 +1,80 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-127 poses</title>
+<style>
+body{margin:0;overflow:hidden;background:#050b13}
+iframe{border:0;display:block}
+</style>
+<!--
+  PEEK-127 visual QA fixture (evidence only, no game code).
+  Serve the checkout, then open:
+    poses.html?pose=title&size=desktop
+    poses.html?pose=play&size=phone
+  Poses: title, countdown, play, playbase, top, bottom, reload, roundEnd, matchEnd.
+  Keys 1-9 do the same when you open it by hand.
+
+  It follows PEEK-107/PEEK-124: the real page runs in an iframe and the
+  animation loop is stopped after one frame, so a posed state stays still
+  for the screenshot. hud.draw is wrapped only to read the live state
+  object. No game file is changed.
+-->
+<iframe id="game" src="../../../index.html" width="1280" height="720"></iframe>
+<script>
+const poses = ['title', 'countdown', 'play', 'playbase', 'top', 'bottom',
+  'reload', 'roundEnd', 'matchEnd'];
+const params = new URLSearchParams(location.search);
+const chosen = params.get('pose');
+const game = document.getElementById('game');
+if (params.get('size') === 'phone') {
+  game.width = 844;
+  game.height = 390;
+}
+game.onload = () => {
+  const w = game.contentWindow;
+  const draw = w.PEEK.hud.draw;
+  let state, frame, posed = false;
+  // Touch HUD buttons only draw when the page thinks the pointer is coarse.
+  w.dispatchEvent(new w.Event('touchstart'));
+  w.PEEK.hud.draw = (ctx, s) => { state = s; draw(ctx, s); };
+
+  function pose(name) {
+    const bottom = name === 'bottom' || name === 'reload';
+    state.phase = ['play', 'playbase', 'top', 'bottom', 'reload'].includes(name)
+      ? 'play' : name;
+    state.difficulty = 'normal';
+    state.muted = false;
+    state.countdown = name === 'countdown' ? 3 : 2;
+    state.timer = name.endsWith('End') ? 0 : name === 'countdown' ? 60 : 42;
+    state.score = name === 'matchEnd' ? {player: 5, bot: 2} : {player: 2, bot: 1};
+    Object.assign(state.player, {
+      x: bottom ? 480 : name === 'top' ? 405 : 405,
+      y: bottom ? 505 : name === 'top' ? 24 : 267,
+      angle: 0, ammo: 17, hp: 66,
+      spread: name === 'playbase' ? .01 : .12,
+      reloading: name === 'reload' ? .7 : 0,
+      alive: !name.endsWith('End')
+    });
+    Object.assign(state.bot, {
+      x: name === 'reload' ? 240 : 720,
+      y: name === 'reload' ? 505 : 276,
+      hp: name === 'matchEnd' ? 0 : 32,
+      alive: !name.endsWith('End')
+    });
+    frame(1000);
+    document.title = name;
+  }
+
+  w.requestAnimationFrame = callback => {
+    if (!frame) setTimeout(() => {
+      frame = callback;
+      frame(1000);            // one real frame, so hud.draw hands us the state
+      pose(chosen && poses.includes(chosen) ? chosen : 'title');
+      posed = true;
+      window.addEventListener('keydown', e => {
+        if (/^[1-9]$/.test(e.key)) pose(poses[Number(e.key) - 1]);
+      });
+    }, 0);
+    return 0;
+  };
+};
+</script>
