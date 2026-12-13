@@ -2,8 +2,9 @@
   const c = P.config;
   const white = '#eff8ff', mint = '#57efce', red = '#ff7364';
   const dim = '#abc0d5', ink = '#081421';
-  const choices = ['easy', 'normal', 'hard'].map((level, i) => ({
-    level, x: 147 + 228 * i, y: 302, w: 210, h: 68
+  // PEEK-131: Expert added above Hard (4 buttons, same total span centred).
+  const choices = ['easy', 'normal', 'hard', 'expert'].map((level, i) => ({
+    level, x: 81 + 204 * i, y: 302, w: 186, h: 68
   }));
 
   function titleChoice(x, y) {
@@ -47,8 +48,9 @@
     text(ctx, 'CHOOSE DIFFICULTY', 480, 267, 18, dim);
     for (const b of choices) {
       const normal = b.level === 'normal';
-      box(ctx, b.x, b.y, b.w, b.h, normal ? mint : '#22374b');
-      box(ctx, b.x, b.y + b.h - 4, b.w, 4, normal ? '#28a999' : '#44617a');
+      const expert = b.level === 'expert';
+      box(ctx, b.x, b.y, b.w, b.h, normal ? mint : expert ? '#3d1f28' : '#22374b');
+      box(ctx, b.x, b.y + b.h - 4, b.w, 4, normal ? '#28a999' : expert ? red : '#44617a');
       text(ctx, b.level.toUpperCase(), b.x + b.w/2, b.y + 34, 24, normal ? ink : white);
     }
     text(ctx, 'Left thumb move     /     Right thumb aim and fire', 480, 438, 18);

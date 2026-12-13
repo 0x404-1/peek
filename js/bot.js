@@ -26,7 +26,13 @@
     // aim error, burst length/duty cycle, lead/settle and peek frequency.
     easy:   {reaction: 0.26, aimError: 0.06,  turnRate: 3.2, burst: 0.36, strafeTime: [0.75, 1.15], lead: 0.05, settleFloor: 0.5,  initialStrafe: 0.1,  peekEvery: [3.0, 4.8]},
     normal: {reaction: 0.1,  aimError: 0.025, turnRate: 4.4, burst: 0.36, strafeTime: [0.6, 0.95],  lead: 0.08, settleFloor: 0.35, initialStrafe: 0.1,  peekEvery: [3.0, 4.6]},
-    hard:   {reaction: 0.04, aimError: 0.01,  turnRate: 6.0, burst: 0.38, strafeTime: [0.45, 0.75], lead: 0.08, settleFloor: 0.3,  initialStrafe: 0.06, peekEvery: [2.6, 4.0]}
+    hard:   {reaction: 0.04, aimError: 0.01,  turnRate: 6.0, burst: 0.38, strafeTime: [0.45, 0.75], lead: 0.08, settleFloor: 0.3,  initialStrafe: 0.06, peekEvery: [2.6, 4.0]},
+    // PEEK-131 Expert (above Hard, for skilled CS-style players): faster
+    // reaction, tighter aim, longer last-seen memory for hunts, fake
+    // peeks and wider strafe variation (all expert-gated below so
+    // Easy/Normal/Hard behave exactly as in PEEK-121). Target vs the
+    // strong scripted player: ~65–75% round wins.
+    expert: {reaction: 0.02, aimError: 0.006, turnRate: 7.0, burst: 0.4, strafeTime: [0.35, 0.8], lead: 0.1, settleFloor: 0.25, initialStrafe: 0.04, peekEvery: [1.7, 3.0], memory: 3.0, fakePeekChance: 0.35}
   };
 
   var MEMORY_TIME = 2.0;      // s, remembers last seen position this long
@@ -404,6 +410,7 @@
       leadFactor: (p.lead !== undefined ? p.lead : LEAD_FACTOR),
       settleFloor: (p.settleFloor !== undefined ? p.settleFloor : 0.35),
       peekEvery: p.peekEvery || [2.5, 5.0],
+      memoryTime: p.memory || MEMORY_TIME,
       rng: (options && typeof options.rng === 'function') ? options.rng : Math.random,
       mode: 'patrol',          // patrol | hunt | peek | engage | retreat
       peekPhase: null,         // approach | pause | out | hold | in
@@ -419,6 +426,7 @@
       engageTimer: 0,
       strafeDir: 1,
       peekSpot: null,
+      fakePeek: false,          // expert only: brief decoy exposure
       peekTimer: 0,
       peekCooldown: 1.2,       // first peek comes soon so it is easy to scout
       retreatTimer: 0,
@@ -453,7 +461,15 @@
     var hi = DIFFICULTIES[state.difficulty].strafeTime[1];
     var init = DIFFICULTIES[state.difficulty].initialStrafe;
     state.engageTimer = initial ? (init !== undefined ? init : 0.28) + state.rng() * 0.15 : lo + state.rng() * (hi - lo);
-    if (state.rng() < 0.45) state.strafeDir = -state.strafeDir;
+    var flipChance = 0.45;
+    if (state.difficulty === 'expert' && !initial) {
+      // PEEK-131 varied strafe: sometimes a very short sidestep (quick
+      // double-shimmy) instead of a full-length strafe, and flips more
+      // often — rhythm is harder to pre-aim than a metronome strafe.
+      if (state.rng() < 0.3) state.engageTimer = 0.12 + state.rng() * 0.18;
+      flipChance = 0.6;
+    }
+    if (state.rng() < flipChance) state.strafeDir = -state.strafeDir;
   }
   function startBurst(state) {
     state.engagePhase = 'fire';
@@ -468,17 +484,26 @@
     state.mode = 'peek';
     state.peekPhase = 'approach';
     state.peekSpot = spot;
+    // PEEK-131 fake peek (expert only): briefly expose then duck out
+    // early and re-peek elsewhere soon after, drawing fire/attention.
+    // Short-circuit keeps Easy/Normal/Hard rng streams untouched.
+    state.fakePeek = state.difficulty === 'expert' &&
+      state.rng() < (DIFFICULTIES.expert.fakePeekChance || 0);
     invalidatePath(state);
     var speed = config().botSpeed || 200;
     state.peekTimer = clamp((spot.planLength || 300) / speed + 1.5, 2.5, 6);
     return true;
   }
   function endPeek(state) {
+    var wasFake = state.fakePeek;
     state.mode = 'patrol';
     state.peekPhase = null;
     state.peekSpot = null;
+    state.fakePeek = false;
     var pe = state.peekEvery || [2.5, 5.0];
     state.peekCooldown = pe[0] + state.rng() * (pe[1] - pe[0]);
+    // After a fake peek the expert re-peeks elsewhere quickly.
+    if (wasFake && state.difficulty === 'expert') state.peekCooldown *= 0.45;
     invalidatePath(state);
   }
   // Patrol order: a greedy nearest-neighbour tour over the waypoint list
@@ -561,7 +586,7 @@
         }
       }
       state.lastSeen = {x: player.x, y: player.y};
-      state.memoryTimer = MEMORY_TIME;
+      state.memoryTimer = state.memoryTime || MEMORY_TIME;
     } else if (state.memoryTimer > 0) {
       state.memoryTimer = Math.max(0, state.memoryTimer - dt);
       if (state.memoryTimer <= 0) {
@@ -569,6 +594,9 @@
         if (state.mode === 'hunt' || state.mode === 'engage') {
           state.mode = 'patrol';
           invalidatePath(state);
+          // PEEK-131 smarter peek timing (expert): losing the trail is
+          // exactly when to check a corner — peek again almost at once.
+          if (state.difficulty === 'expert') state.peekCooldown = Math.min(state.peekCooldown, 0.3);
         }
       }
     }
@@ -772,7 +800,9 @@
         if (folP.arrived || state.peekTimer <= 0) {
           if (folP.arrived) {
             state.peekPhase = 'pause';
-            state.peekTimer = 0.25 + state.rng() * 0.55;
+            state.peekTimer = (state.difficulty === 'expert' && state.fakePeek)
+              ? 0.05 + state.rng() * 0.15
+              : 0.25 + state.rng() * 0.55;
           } else {
             endPeek(state);
             chooseDifferentWaypoint(state, bot);
@@ -790,7 +820,10 @@
           // 0.15–0.65s before ducking back (if the player shows, the
           // engage branch pre-empts this on the next frame anyway).
           state.peekPhase = 'hold';
-          state.peekTimer = 0.12 + state.rng() * 0.35;
+          // Fake peeks barely expose: a decoy glimpse, then duck back.
+          state.peekTimer = (state.difficulty === 'expert' && state.fakePeek)
+            ? 0.03 + state.rng() * 0.12
+            : 0.12 + state.rng() * 0.35;
           move = {x: 0, y: 0};
         } else if (state.peekTimer <= 0) {
           state.peekPhase = 'in';
