@@ -65,7 +65,7 @@
     const y = (e.clientY - rect.top) * c.H / rect.height;
     if (s.phase === 'title') {
       const choice = typeof hud?.titleChoice === 'function' ? hud.titleChoice(x, y) : 'normal';
-      if (['easy', 'normal', 'hard'].includes(choice)) startMatch(choice);
+      if (['easy', 'normal', 'hard', 'expert'].includes(choice)) startMatch(choice);
     } else if (!reveal) {
       pendingAction = hud?.menuChoice?.(s.phase, x, y);
       if (pendingAction) e.preventDefault();
