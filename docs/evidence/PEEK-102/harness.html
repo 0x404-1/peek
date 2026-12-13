@@ -81,6 +81,49 @@
                                 axes: [0.8, -0.3, -0.45, 0.6], buttons: b });
   }
 
+  /* Touch-button demo (PEEK-118): holds pause + mute down (pressed=true shows
+   * in the overlay; the pause edge fires the "|| PAUSED" flash once) and taps
+   * reload periodically (one-shot edge -> reload ring flashes on the fighter).
+   * The touch-button overlay below draws straight from PEEK.input.buttons —
+   * exactly what the HUD will do. */
+  var btnDemoIds = { pause: 901, mute: 902, reload: 903 };
+  var btnDemoDown = { pause: false, mute: false };
+  function injectButtonTouches(nowMs) {
+    var ts = nowMs / 1000;
+    var t = PEEK.input._test;
+    var down = [];
+    if (ts > 0.04) {
+      if (!btnDemoDown.pause) { btnDemoDown.pause = true; }
+      down.push(btnDemoIds.pause);
+    }
+    if (ts > 0.08) {
+      if (!btnDemoDown.mute) { btnDemoDown.mute = true; }
+      down.push(btnDemoIds.mute);
+    }
+    /* start the held presses once (edges fire on touchstart) */
+    if (btnDemoDown.pause && !btnDemoDown._pause) {
+      btnDemoDown._pause = true;
+      t.touchStart([{ id: btnDemoIds.pause, x: 46, y: 90 }]);
+    }
+    if (btnDemoDown.mute && !btnDemoDown._mute) {
+      btnDemoDown._mute = true;
+      t.touchStart([{ id: btnDemoIds.mute, x: 118, y: 90 }]);
+    }
+    /* reload: brief taps on a cycle -> fresh edge each time */
+    var r = PEEK.input.buttons[2];
+    var cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    var tapPhase = ts % 0.3;
+    if (tapPhase < 0.1) {
+      if (!btnDemoDown.reload) {
+        btnDemoDown.reload = true;
+        t.touchStart([{ id: btnDemoIds.reload, x: cx, y: cy }]);
+      }
+    } else if (btnDemoDown.reload) {
+      btnDemoDown.reload = false;
+      t.touchEnd([btnDemoIds.reload]);
+    }
+  }
+
   /* ---------------------------------------------------------------- loop */
   var last = performance.now();
   var pausedFlash = 0, mutedFlash = 0;
@@ -89,6 +132,7 @@
     last = now;
 
     if (demo === 'pad') injectPad(now);
+    if (demo === 'buttons') injectButtonTouches(now);
     var it = PEEK.input.update(dt, fighter);
     var reloadNow = it.reload;   // snapshot before endFrame() clears the edge
     if (PEEK.input.consumePause()) pausedFlash = 1.2;
@@ -131,6 +175,21 @@
       ctx.strokeStyle = '#f0c674'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(fighter.x, fighter.y, 24, -Math.PI / 2, Math.PI / 2); ctx.stroke();
     }
+
+    /* touch buttons (PEEK-118): draw straight from PEEK.input.buttons —
+     * this overlay is what the HUD should render from the same data */
+    PEEK.input.buttons.forEach(function (b) {
+      ctx.fillStyle = b.pressed ? 'rgba(87,239,206,0.55)' : 'rgba(38,55,74,0.55)';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = b.pressed ? '#57efce' : 'rgba(171,192,213,0.6)';
+      ctx.lineWidth = b.justPressed ? 3 : 1.5;
+      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+      ctx.fillStyle = b.pressed ? '#081421' : '#abc0d5';
+      ctx.font = 'bold 18px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
+    });
 
     /* twin-stick visuals (exactly what PEEK-104's HUD should read) */
     var sticks = PEEK.input.sticks;

@@ -35,6 +35,12 @@
  * HUD flag. Touch sticks win over the pad; the pad composes with WASD;
  * with no pad connected nothing changes at all.
  *
+ * Touch buttons (PEEK-118): PEEK.input.buttons is a stable array of the
+ * three fixed zones (pause / mute / reload) with live `pressed` and
+ * one-frame `justPressed` flags — the HUD draws them from this data and
+ * nothing else needs wiring (presses feed consumePause/consumeMute and
+ * the reload edge exactly like the P / M / R keys).
+ *
  * `PEEK.input._test.*` exposes the raw handlers (logical coords) so logic
  * tests can drive input without a DOM. Not for gameplay code.
  * ========================================================================= */
@@ -60,6 +66,20 @@
    * Touch sticks still win over the pad; the pad composes with WASD. */
   var PAD_DEADZONE = 0.22; // stick deadzone (unit circle)
   var PAD_TRIGGER = 0.5;   // right trigger counts as "held" past this
+
+  /* Touch buttons (PEEK-118): fixed logical-coordinate zones for pause / mute
+   * / reload so the HUD can draw them (PEEK.input.buttons). They sit just
+   * under the HUD status bar (which occupies y 0..58, timer centred at 480):
+   * pause + mute top-left, reload top-right. A touch starting inside a zone
+   * presses the button and never becomes a move/aim stick; the game effect
+   * goes through the same one-shot edge machinery as the P / M / R keys.
+   * Mouse clicks ignore them (mouse users have the keyboard). Buttons stay
+   * pressed until their touch ends, even if the finger slides off the zone. */
+  var BUTTON_ZONES = [
+    { id: 'pause',  label: 'II', x: 14,  y: 66, w: 64, h: 48 },
+    { id: 'mute',   label: 'M',  x: 86,  y: 66, w: 64, h: 48 },
+    { id: 'reload', label: 'R',  x: 882, y: 66, w: 64, h: 48 }
+  ];
 
   var MOVE_KEYS = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1 };
   var HANDLED_KEYS = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, KeyR: 1, KeyP: 1, KeyM: 1, Escape: 1 };
@@ -88,6 +108,13 @@
              radius: STICK_RADIUS, deadzone: DEADZONE };
   }
   var sticks = { move: newStick(), aim: newStick() };
+
+  /* Touch button state (PEEK-118): stable-identity array — zone geometry plus
+   * live pressed/justPressed flags. The HUD iterates and draws these as-is. */
+  var buttons = BUTTON_ZONES.map(function (z) {
+    return { id: z.id, label: z.label, x: z.x, y: z.y, w: z.w, h: z.h,
+             pressed: false, justPressed: false, touchId: null };
+  });
 
   function updateStick(stick, t) {
     stick.active = true;
@@ -190,11 +217,22 @@
     if (button === undefined || button === 0) s.mouse.down = false;
   }
 
-  /* touches: [{id, x, y}] in logical coords. Left half -> move stick,
+  /* touches: [{id, x, y}] in logical coords. A touch starting inside a touch
+   * button zone presses that button; otherwise left half -> move stick,
    * right half -> aim stick. Second touch on an occupied half is ignored. */
   function onTouchStart(touches) {
     for (var i = 0; i < touches.length; i++) {
       var t = touches[i];
+      var btn = buttonAt(t.x, t.y);
+      if (btn) {
+        if (!btn.pressed) {              // a held button ignores extra fingers
+          btn.pressed = true;
+          btn.justPressed = true;        // one-frame edge, endFrame() clears
+          btn.touchId = t.id;
+          pressButton(btn);
+        }
+        continue;                        // never spawns a move/aim stick
+      }
       var half = t.x < W / 2 ? 'move' : 'aim';
       if (!s.touch[half]) {
         s.touch[half] = { id: t.id, ox: t.x, oy: t.y, x: t.x, y: t.y };
@@ -211,19 +249,46 @@
     }
   }
 
+  /* --- touch buttons (PEEK-118) ----------------------------------------- */
+
+  function buttonAt(x, y) {
+    for (var i = 0; i < buttons.length; i++) {
+      var b = buttons[i];
+      if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) return b;
+    }
+    return null;
+  }
+
+  /* Route a button press into the same one-shot edges as the keyboard. */
+  function pressButton(b) {
+    if (b.id === 'pause') s.pausePressed = true;
+    else if (b.id === 'mute') s.mutePressed = true;
+    else if (b.id === 'reload') s.reloadTtl = RELOAD_TTL;
+  }
+
   function onTouchEnd(ids) {
     for (var i = 0; i < ids.length; i++) {
       if (s.touch.move && s.touch.move.id === ids[i]) s.touch.move = null;
       if (s.touch.aim  && s.touch.aim.id  === ids[i]) s.touch.aim  = null;
+      for (var j = 0; j < buttons.length; j++) {
+        var b = buttons[j];
+        if (b.touchId === ids[i]) { b.pressed = false; b.touchId = null; }
+      }
     }
   }
 
   function releaseAll() {
-    var k;
+    var k, i, b;
     for (k in s.keys) if (Object.prototype.hasOwnProperty.call(s.keys, k)) s.keys[k] = false;
     s.mouse.down = false;
     s.touch.move = null;
     s.touch.aim = null;
+    for (i = 0; i < buttons.length; i++) {       // release held touch buttons
+      b = buttons[i];
+      b.pressed = false;
+      b.touchId = null;
+      b.justPressed = false;
+    }
     s.padPrev.x = false;      // pad edges release with the page
     s.padPrev.start = false;
     s.padPrev.back = false;
@@ -338,6 +403,7 @@
     intent.reload = false;
     s.pausePressed = false;
     s.mutePressed = false;
+    for (var i = 0; i < buttons.length; i++) buttons[i].justPressed = false;
   }
 
   function consumePause() {
@@ -518,6 +584,7 @@
     setPlayer: function (p) { s.player = p; },
     intent: intent,
     sticks: sticks,
+    buttons: buttons,      // touch button zones + pressed/edge flags (PEEK-118)
     /* Raw handlers for logic tests / harnesses (logical coordinates). */
     _test: {
       keyDown: onKeyDown,
