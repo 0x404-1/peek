@@ -4,7 +4,14 @@
 link, with no install on the friend's side, and an update is one `refresh`
 command. Learning Playground's funnel was verified untouched throughout.
 
-## Public link
+> **Superseded URL.** This first cut shared the Learning Playground node on
+> `:8443`. PEEK now runs its own Tailscale node, so the link is
+> **`https://peek.tail200d32.ts.net/`** and the `:8443` mapping on the LP node
+> has been removed. See [`dedicated-node/`](./dedicated-node/README.md) for the
+> current design, the new transcripts and the screenshots. The rest of this file
+> is kept as the record of the first approach.
+
+## Public link (original, now retired)
 
 ```
 https://learning-playground.tail200d32.ts.net:8443/

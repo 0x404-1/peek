@@ -1,0 +1,26 @@
+# PEEK-138 dedicated node — stop / start lifecycle
+# date: 2026-12-13T09:31:10Z
+
+$ bash scripts/tailscale-funnel.sh stop
+PEEK Funnel :443 and the :8100 static server stopped.
+The PEEK tailscaled keeps running (harmless, no public route). Learning Playground is untouched.
+
+$ curl -s -o /dev/null -w '%{http_code}' https://peek.tail200d32.ts.net/   # expect failure
+502
+$ curl -s -o /dev/null -w '%{http_code}' https://learning-playground.tail200d32.ts.net/   # LP unaffected
+200
+
+$ bash scripts/tailscale-funnel.sh start
+Staging the PEEK app in /home/x/.local/share/peek/tailscale/share ...
+Staged index.html, css/ and js/ only (no .git, docs or tests).
+Serving /home/x/.local/share/peek/tailscale/share on http://127.0.0.1:8100 ...
+Static server up (pid 159147).
+Publishing PEEK through Funnel :443 on peek.tail200d32.ts.net ...
+PEEK Funnel: https://peek.tail200d32.ts.net/
+
+Public link: https://peek.tail200d32.ts.net/
+Local copy:  http://127.0.0.1:8100/
+Friend: open the public link. After an update run: bash scripts/tailscale-funnel.sh refresh
+
+$ curl -s -o /dev/null -w '%{http_code}' https://peek.tail200d32.ts.net/   # back up
+200
