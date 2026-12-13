@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-124 HUD poses</title>
+<style>
+body{margin:0;overflow:hidden;background:#050b13}
+iframe{border:0;display:block}
+</style>
+<iframe src="../../../index.html" width="1280" height="720"></iframe>
+<script>
+const game = document.querySelector('iframe');
+if (location.search === '?phone') {
+  game.width = 844;
+  game.height = 390;
+}
+game.onload = () => {
+  const w = game.contentWindow;
+  const draw = w.PEEK.hud.draw;
+  let state, frame;
+  w.PEEK.hud.draw = (ctx, s) => { state = s; draw(ctx, s); };
+  const poses = ['title','countdown','play','top','bottom','reload','roundEnd','matchEnd'];
+  function pose(i) {
+    const name = poses[i];
+    state.phase = ['top','bottom','reload'].includes(name) ? 'play' : name;
+    state.countdown = name === 'countdown' ? 3 : 2;
+    state.timer = name.endsWith('End') ? 0 : name === 'countdown' ? 60 : 42;
+    state.score = name === 'matchEnd' ? {player:5,bot:2} : {player:2,bot:1};
+    const bottom = name==='bottom' || name==='reload';
+    Object.assign(state.player,{x:bottom ? 480 : 405, y:bottom ? 505 : name==='top' ? 24 : 267,
+      angle:0, ammo:17, hp:66, spread:.12, reloading:name==='reload' ? .7 : 0});
+    Object.assign(state.bot,{x:name==='reload' ? 240 : 720, y:name==='reload' ? 505 : 276,hp:32});
+    frame(1000);
+    document.title = name;
+  }
+  w.requestAnimationFrame = callback => {
+    if (!frame) setTimeout(()=>{
+      frame(1000);
+      pose(0);
+      window.addEventListener('keydown',e=>{
+        if (/^[1-8]$/.test(e.key)) pose(Number(e.key)-1);
+      });
+    },0);
+    frame = callback;
+  };
+};
+</script>
