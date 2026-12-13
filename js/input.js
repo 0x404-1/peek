@@ -57,6 +57,13 @@
  * element is not 16:9; init() pins object-fit:contain to keep display
  * and mapping in lockstep.
  *
+ * Facing follow (PEEK-139): with the right stick released and the touch
+ * move stick driving, facing eases toward the movement direction (~90ms
+ * time constant, shortest arc, bounded angle) so new players never run
+ * "backwards". Right stick past threshold / gamepad right stick / real
+ * mouse override instantly; keyboard and gamepad movement never steer
+ * facing; dt-free update() calls keep the legacy frozen-aim behaviour.
+ *
  * Fixed visible twin sticks (PEEK-136): the move base sits bottom-left and
  * the aim/fire base bottom-right (PEEK.input.stickHomes); the HUD draws
  * both whenever PEEK.input.touchCapable is true. A thumb landing on a base
@@ -430,6 +437,7 @@
     /* --- aim + fire: aim stick wins, else mouse ----------------------- */
     var av = s.touch.aim;
     var firing = false;
+    var aimDriven = false;            // an explicit aim source drove aimAngle
     if (av) {
       updateStick(sticks.aim, av);
       var adx = av.x - av.ox, ady = av.y - av.oy;
@@ -437,6 +445,7 @@
       if (amag > AIM_DEADZONE) {
         intent.aimAngle = Math.atan2(ady, adx);
         firing = true;                               // pushed past deadzone
+        aimDriven = true;
       }
     } else {
       resetStick(sticks.aim);
@@ -444,6 +453,7 @@
       if (pAim !== null) {
         intent.aimAngle = pAim;
         firing = true;                               // pushed past deadzone
+        aimDriven = true;
       } else if (s.mouse.seen && p) {
         intent.aimAngle = Math.atan2(s.mouse.y - p.y, s.mouse.x - p.x);
       }
@@ -452,6 +462,33 @@
     /* right trigger fires without changing aim */
     if (pad && padValue(pad.buttons[7]) > PAD_TRIGGER) firing = true;
     intent.firing = firing;
+
+    /* PEEK-139: facing follow — with no explicit aim this frame (right
+     * stick released, gamepad right stick centred, no real mouse) and the
+     * touch move stick actually driving, facing eases toward the movement
+     * direction so new players never run "backwards". Any explicit aim
+     * overrides instantly (stick past threshold, pad right stick, mouse);
+     * keyboard and gamepad movement never steer facing, and callers that
+     * pass no dt keep the legacy frozen-aim behaviour (back-compat). */
+    if (!aimDriven && mv && !s.mouse.seen &&
+        typeof dt === 'number' && dt > 0) {
+      var ftx = s.moveSm.x, fty = s.moveSm.y;
+      var ftmag = Math.sqrt(ftx * ftx + fty * fty);
+      if (ftmag > 0.02) {
+        var fTarget = Math.atan2(fty, ftx);
+        var fDiff = fTarget - intent.aimAngle;
+        /* shortest arc */
+        fDiff = ((fDiff + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+        if (Math.abs(fDiff) < 0.004) {
+          intent.aimAngle = fTarget;      /* settle exactly (deterministic) */
+        } else {
+          intent.aimAngle += fDiff * (1 - Math.exp(-dt / 0.09));
+        }
+        /* keep the angle bounded in [-PI, PI] */
+        intent.aimAngle = ((intent.aimAngle + Math.PI) % (2 * Math.PI) +
+          2 * Math.PI) % (2 * Math.PI) - Math.PI;
+      }
+    }
 
     /* --- gamepad buttons: X reload, Start pause, Back mute. Edges through
      *     the same one-shot machinery as R / P / M (repeat-safe). --- */

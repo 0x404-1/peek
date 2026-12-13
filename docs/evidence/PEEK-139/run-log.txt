@@ -1,0 +1,28 @@
+# PEEK-139 run log — 2026-12-13T09:45:58Z — node v24.22.2
+
+## Full repo suite (node --test)
+✔ scripted round ends by timeout when the bot never sees the player (423.231482ms)
+ℹ tests 141
+ℹ suites 0
+ℹ pass 141
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8978.044091
+
+## PEEK-139 suite (docs/evidence/PEEK-139/facing.test.js)
+✔ follow: left-only movement turns facing to the move angle (west) (37.265817ms)
+✔ follow: diagonal movement turns facing to the exact diagonal (3.994831ms)
+✔ follow is smooth, not instant (3.319087ms)
+✔ follow wraps the short way round the circle (bounded angle) (7.940636ms)
+✔ right stick aim/fire overrides follow instantly while moving (3.873484ms)
+✔ right thumb resting inside the deadzone does not fight the follow (2.205438ms)
+✔ facing holds the last move direction when the left stick releases (4.049798ms)
+✔ WASD never steers facing (keyboard stays frozen-aim) (2.262861ms)
+✔ gamepad movement never steers facing (pad behaviour unchanged) (6.493885ms)
+✔ dt-free update() keeps the legacy frozen-aim behaviour (2.703496ms)
+✔ mouse aim keeps priority over follow (touch move cannot steal it) (6.183897ms)
+ℹ tests 11
+ℹ pass 11
+ℹ fail 0
