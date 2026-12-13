@@ -37,33 +37,31 @@
    * moving — step around a shutter (via the ~40px S-gates beside the
    * centre crates) and down-lane sight returns. */
   var MAPS = {
-    /* Map A: the original PEEK-110 layout, kept byte-identical. */
+    /* Map A: the original PEEK-110 layout, decluttered by PEEK-147
+     * (14 -> 10 walls: mid-field crates and the side peek walls went away;
+     * the two lane shutters became wooden DOORS you can wallbang through
+     * and break open). Materials: concrete/metal stop bullets, wood leaks
+     * half damage, doors take damage and break (see combat.js). */
     yard: {
       WALLS: [
-        // peek corners (attached to map edges)
-        { x: 140, y:   0, w: 24,  h: 130 },  //  1 top-left corner
-        { x: 796, y: 410, w: 24,  h: 130 },  //  2 bottom-right corner (mirror of 1)
-        // centre crates, one above / one below the open lane
-        { x: 430, y: 150, w: 100, h: 70  },  //  3 top-centre crate
-        { x: 430, y: 320, w: 100, h: 70  },  //  4 bottom-centre crate (mirror of 3)
-        // mid-field crates
-        { x: 230, y: 110, w: 60,  h: 60  },  //  5
-        { x: 670, y: 370, w: 60,  h: 60  },  //  6 (mirror of 5)
-        { x: 230, y: 370, w: 60,  h: 60  },  //  7
-        { x: 670, y: 110, w: 60,  h: 60  },  //  8 (mirror of 7)
-        // side peek walls (short, off-lane; 46px gap to the nearby crates so
-        // a fighter (r=16, needs 32px) always fits through)
-        { x: 336, y: 60,  w: 24,  h: 90  },  //  9
-        { x: 600, y: 390, w: 24,  h: 90  },  // 10 (mirror of 9)
-        // spawn covers
-        { x: 60,  y: 150, w: 50,  h: 50  },  // 11
-        { x: 850, y: 340, w: 50,  h: 50  },  // 12 (mirror of 11)
-        // lane shutters (PEEK-110): block LOS spawn-to-spawn down y=270, leave
-        // ~40px S-gates against the centre crates so a fighter (r=16, needs
-        // 32px) weaves through; 40px gaps to crates keep every wall pair >32px
-        // apart, so a circle never overlaps two walls at once
-        { x: 350, y: 240, w: 40,  h: 60  },  // 13 left shutter
-        { x: 570, y: 240, w: 40,  h: 60  }   // 14 right shutter (mirror of 13)
+        // peek corners (attached to map edges, concrete)
+        { x: 140, y:   0, w: 24,  h: 130, material: 'concrete' },  //  1 top-left corner
+        { x: 796, y: 410, w: 24,  h: 130, material: 'concrete' },  //  2 bottom-right corner (mirror of 1)
+        // centre crates, one above / one below the open lane (wooden: wallbang)
+        { x: 430, y: 150, w: 100, h: 70,  material: 'wood' },      //  3 top-centre crate
+        { x: 430, y: 320, w: 100, h: 70,  material: 'wood' },      //  4 bottom-centre crate (mirror of 3)
+        // mid-field concrete crates
+        { x: 230, y: 110, w: 60,  h: 60,  material: 'concrete' },  //  5
+        { x: 670, y: 370, w: 60,  h: 60,  material: 'concrete' },  //  6 (mirror of 5)
+        // spawn covers (metal: stops bullets like concrete)
+        { x: 60,  y: 150, w: 50,  h: 50,  material: 'metal' },     //  7
+        { x: 850, y: 340, w: 50,  h: 50,  material: 'metal' },     //  8 (mirror of 7)
+        // lane doors (PEEK-147): the old shutters, now wooden and breakable.
+        // Block LOS spawn-to-spawn down y=270; ~40px S-gates against the
+        // centre crates still weave; bullets penetrate with half damage and
+        // each door breaks after 100 damage, opening the straight lane.
+        { x: 350, y: 240, w: 40,  h: 60,  material: 'door', hp: 100, maxHp: 100 },  //  9 left door
+        { x: 570, y: 240, w: 40,  h: 60,  material: 'door', hp: 100, maxHp: 100 }   // 10 right door (mirror of 9)
       ],
       SPAWNS: {
         player: { x: 80,  y: 270 },
@@ -85,29 +83,24 @@
         { x: 480, y: 100 }, { x: 480, y: 440 }    // top / bottom cut-throughs
       ]
     },
-    /* Map B: "hall" (PEEK-133). Same spawn line and fairness rules, but a
-     * different personality: the peek corners swap hands (top-RIGHT and
-     * bottom-LEFT), and the lane is a single self-symmetric central block
-     * with one ~45px gate above and one below it — pass over or under,
-     * instead of yard's S-weave between two shutters. Spawn-to-spawn LOS is
-     * blocked by the central block; every wall pair is >32px apart (min 34)
-     * and every gate clears a fighter (r=16, needs 32px). */
+    /* Map B: "hall" (PEEK-133), decluttered by PEEK-147 (13 -> 11 walls:
+     * two mid crates went away; the two gate pillars became wooden DOORS —
+     * break them to open fresh vertical cut-throughs beside the lane
+     * block; the two remaining crates are wooden wallbang cover). */
     hall: {
       WALLS: [
-        { x: 796, y:   0, w: 24,  h: 130 },  //  1 peek corner top-RIGHT
-        { x: 140, y: 410, w: 24,  h: 130 },  //  2 peek corner bottom-LEFT (mirror)
-        { x: 410, y: 235, w: 140, h: 70  },  //  3 central lane block (self-symmetric;
+        { x: 796, y:   0, w: 24,  h: 130, material: 'concrete' },  //  1 peek corner top-RIGHT
+        { x: 140, y: 410, w: 24,  h: 130, material: 'concrete' },  //  2 peek corner bottom-LEFT (mirror)
+        { x: 410, y: 235, w: 140, h: 70,  material: 'concrete' },  //  3 central lane block (self-symmetric;
                                              //     rotation maps it onto itself)
-        { x: 430, y: 120, w: 60,  h: 70  },  //  4 gate pillar above the lane
-        { x: 470, y: 350, w: 60,  h: 70  },  //  5 gate pillar below (mirror of 4)
-        { x: 200, y:  60, w: 24,  h: 90  },  //  6 side peek wall top-left
-        { x: 736, y: 390, w: 24,  h: 90  },  //  7 (mirror of 6)
-        { x: 240, y: 180, w: 60,  h: 60  },  //  8
-        { x: 660, y: 300, w: 60,  h: 60  },  //  9 (mirror of 8)
-        { x: 240, y: 300, w: 60,  h: 60  },  // 10
-        { x: 660, y: 180, w: 60,  h: 60  },  // 11 (mirror of 10)
-        { x:  60, y: 340, w: 50,  h: 50  },  // 12 spawn cover (low side)
-        { x: 850, y: 150, w: 50,  h: 50  }   // 13 (mirror of 12)
+        { x: 430, y: 120, w: 60,  h: 70,  material: 'door', hp: 100, maxHp: 100 },  //  4 door above the lane
+        { x: 470, y: 350, w: 60,  h: 70,  material: 'door', hp: 100, maxHp: 100 },  //  5 door below (mirror of 4)
+        { x: 200, y:  60, w: 24,  h: 90,  material: 'concrete' },  //  6 side peek wall top-left
+        { x: 736, y: 390, w: 24,  h: 90,  material: 'concrete' },  //  7 (mirror of 6)
+        { x: 240, y: 180, w: 60,  h: 60,  material: 'wood' },      //  8
+        { x: 660, y: 300, w: 60,  h: 60,  material: 'wood' },      //  9 (mirror of 8)
+        { x:  60, y: 340, w: 50,  h: 50,  material: 'metal' },     // 10 spawn cover (low side)
+        { x: 850, y: 150, w: 50,  h: 50,  material: 'metal' }      // 11 (mirror of 10)
       ],
       SPAWNS: {
         player: { x: 80,  y: 270 },
@@ -145,7 +138,10 @@
     var m = MAPS[name];
     if (!m) return false;
     WALLS.length = 0;
-    for (var i = 0; i < m.WALLS.length; i++) WALLS.push(m.WALLS[i]);
+    /* PEEK-147: clone walls per load so door hp damage never leaks into the
+     * template or across setMap round-trips (PEEK-133 asserts exact
+     * round-trip values). */
+    for (var i = 0; i < m.WALLS.length; i++) WALLS.push(Object.assign({}, m.WALLS[i]));
     WAYPOINTS.length = 0;
     for (var j = 0; j < m.WAYPOINTS.length; j++) WAYPOINTS.push(m.WAYPOINTS[j]);
     SPAWNS.player.x = m.SPAWNS.player.x;
@@ -257,7 +253,7 @@
 
   /* Entry t of ray (px,py)+t*(dx,dy) into rect, or null when it misses.
    * tmin==0 means the origin is already inside/on the rect. */
-  function rayRectT(px, py, dx, dy, w) {
+  function rayRectSpan(px, py, dx, dy, w) {
     var tmin = 0, tmax = Infinity, t1, t2, tmp;
     if (Math.abs(dx) < 1e-9) {
       if (px < w.x || px > w.x + w.w) return null;
@@ -279,7 +275,12 @@
       tmax = Math.min(tmax, t2);
       if (tmin > tmax) return null;
     }
-    return tmin;
+    return { tmin: tmin, tmax: tmax };
+  }
+
+  function rayRectT(px, py, dx, dy, w) {
+    var s = rayRectSpan(px, py, dx, dy, w);
+    return s === null ? null : s.tmin;
   }
 
   /* Distance along the ray from a at `angle` to the first wall hit,
@@ -297,6 +298,47 @@
     }
     return best <= md ? best : Infinity;
   }
+
+  /* ---- PEEK-147 material data --------------------------------------
+   * concrete/metal stop bullets; wood crates and wooden doors are
+   * penetrable (bullets continue with half damage); doors are breakable
+   * and open new angles once destroyed. Sight/movement semantics are
+   * untouched: every wall still blocks LOS, rays and collision. */
+
+  function materialOf(w) { return (w && w.material) || 'concrete'; }
+
+  /* Same geometry as rayHitWall, but reports WHICH wall (with material)
+   * and the exit distance, so bullets can pass through penetrable slabs
+   * and chip breakable doors. Returns {d, exit, wall} or null. */
+  function rayWall(a, angle, maxDist) {
+    if (!a) return null;
+    var md = (typeof maxDist === 'number' && isFinite(maxDist)) ? maxDist : Infinity;
+    var dx = Math.cos(angle);
+    var dy = Math.sin(angle);
+    var best = null;
+    for (var i = 0; i < WALLS.length; i++) {
+      var span = rayRectSpan(a.x, a.y, dx, dy, WALLS[i]);
+      if (span !== null && span.tmin >= 0 && (!best || span.tmin < best.d)) {
+        best = { d: span.tmin, exit: span.tmax, wall: WALLS[i] };
+      }
+    }
+    return best && best.d <= md ? best : null;
+  }
+
+  /* Breakable doors only: subtract damage; at hp<=0 the door is removed
+   * from WALLS in place so sight, movement and bullets all take the new
+   * opening immediately. Returns 'broken' | 'hit' | false. */
+  function damageWall(wall, dmg) {
+    if (!wall || materialOf(wall) !== 'door') return false;
+    wall.hp = Math.max(0, (wall.hp || 0) - dmg);
+    if (wall.hp > 0) return 'hit';
+    var i = WALLS.indexOf(wall);
+    if (i >= 0) WALLS.splice(i, 1);
+    return 'broken';
+  }
+
+  /* Fresh doors for a new round: reload the active map (walls re-cloned). */
+  function restoreDoors() { loadMap(activeName); return activeName; }
 
   /* QA/debug renderer in logical coordinates (caller sets the transform).
    * Fills walls, marks spawns and waypoints. The real game render lives
@@ -316,13 +358,24 @@
         ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
       }
     }
+    var MAT_COLORS = {                    // PEEK-147: honest QA material colors
+      concrete: ['#2c3446', '#5d6b8c'],
+      metal:    ['#31424f', '#7c93a8'],
+      wood:     ['#54401f', '#a07a3a'],
+      door:     ['#6b4a1d', '#c99a4b']
+    };
     for (var i = 0; i < WALLS.length; i++) {
       var w = WALLS[i];
-      ctx.fillStyle = '#2c3446';
+      var mc = MAT_COLORS[materialOf(w)] || MAT_COLORS.concrete;
+      ctx.fillStyle = mc[0];
       ctx.fillRect(w.x, w.y, w.w, w.h);
-      ctx.strokeStyle = '#5d6b8c';
+      ctx.strokeStyle = mc[1];
       ctx.lineWidth = 2;
       ctx.strokeRect(w.x + 1, w.y + 1, w.w - 2, w.h - 2);
+      if (materialOf(w) === 'door' && w.maxHp) {   // door hp gauge strip
+        ctx.fillStyle = mc[1];
+        ctx.fillRect(w.x + 3, w.y + w.h - 5, Math.max(0, (w.w - 6) * (w.hp / w.maxHp)), 3);
+      }
     }
     if (o.spawns !== false) {
       ctx.lineWidth = 2;
@@ -349,6 +402,10 @@
     collideCircle: collideCircle,
     lineOfSight: lineOfSight,
     rayHitWall: rayHitWall,
+    rayWall: rayWall,
+    materialOf: materialOf,
+    damageWall: damageWall,
+    restoreDoors: restoreDoors,
     draw: draw,
     setMap: setMap,
     mapName: mapName,
