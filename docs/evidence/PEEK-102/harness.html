@@ -18,7 +18,7 @@
 <body>
 <div id="tag">PEEK-102 harness (QA only) — arena + input</div>
 <div id="flags"></div>
-<div id="help">touch: left half = move stick, right half = aim+fire &nbsp;|&nbsp; WASD + mouse-hold &nbsp;|&nbsp; R reload, P/Esc pause, M mute</div>
+<div id="help">touch: left half = move stick, right half = aim+fire &nbsp;|&nbsp; WASD + mouse-hold &nbsp;|&nbsp; R reload, P/Esc pause, M mute &nbsp;|&nbsp; gamepad: LS move, RS aim+fire, RT fire, X reload, Start pause, Back mute</div>
 <script>
   /* config fallback — remove once PEEK-101's js/config.js is merged */
   window.PEEK = window.PEEK || {};
@@ -49,7 +49,7 @@
   addEventListener('resize', fit);
   fit();
 
-  /* ------- simulated demos for headless QA screenshots (?demo=touch|mouse) */
+  /* ------- simulated demos for headless QA screenshots (?demo=touch|mouse|pad) */
   var demo = new URLSearchParams(location.search).get('demo') || '';
   function runDemo() {
     var t = PEEK.input._test;
@@ -64,6 +64,66 @@
   }
   runDemo();
 
+  /* Injected gamepad for the pad demo (PEEK-114): left stick up-right walk,
+   * right stick aim (fires), RT held, X tapped on a cycle, Start tapped at
+   * t≈2s so the screenshot shows the pause edge too. Re-injected every frame
+   * because edges (X/Start) are consumed per frame. */
+  function injectPad(nowMs) {
+    var ts = nowMs / 1000;
+    var b = [];
+    for (var i = 0; i < 10; i++) b[i] = { pressed: false, value: 0 };
+    b[7] = { pressed: false, value: 0.6 };                          // RT: fire
+    /* X is tapped (press/release alternating) because reload is a one-shot
+     * edge that endFrame() clears — holding it would fire exactly once */
+    if (Math.floor(ts / 0.02) % 2 === 0) b[2] = { pressed: true, value: 1 };
+    if (ts > 2.85) b[9] = { pressed: true, value: 1 };              // Start
+    PEEK.input._test.padFrame({ connected: true,
+                                axes: [0.8, -0.3, -0.45, 0.6], buttons: b });
+  }
+
+  /* Touch-button demo (PEEK-118): holds pause + mute down (pressed=true shows
+   * in the overlay; the pause edge fires the "|| PAUSED" flash once) and taps
+   * reload periodically (one-shot edge -> reload ring flashes on the fighter).
+   * The touch-button overlay below draws straight from PEEK.input.buttons —
+   * exactly what the HUD will do. */
+  var btnDemoIds = { pause: 901, mute: 902, reload: 903 };
+  var btnDemoDown = { pause: false, mute: false };
+  function injectButtonTouches(nowMs) {
+    var ts = nowMs / 1000;
+    var t = PEEK.input._test;
+    var down = [];
+    if (ts > 0.04) {
+      if (!btnDemoDown.pause) { btnDemoDown.pause = true; }
+      down.push(btnDemoIds.pause);
+    }
+    if (ts > 0.08) {
+      if (!btnDemoDown.mute) { btnDemoDown.mute = true; }
+      down.push(btnDemoIds.mute);
+    }
+    /* start the held presses once (edges fire on touchstart) */
+    if (btnDemoDown.pause && !btnDemoDown._pause) {
+      btnDemoDown._pause = true;
+      t.touchStart([{ id: btnDemoIds.pause, x: 46, y: 90 }]);
+    }
+    if (btnDemoDown.mute && !btnDemoDown._mute) {
+      btnDemoDown._mute = true;
+      t.touchStart([{ id: btnDemoIds.mute, x: 118, y: 90 }]);
+    }
+    /* reload: brief taps on a cycle -> fresh edge each time */
+    var r = PEEK.input.buttons[2];
+    var cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    var tapPhase = ts % 0.3;
+    if (tapPhase < 0.1) {
+      if (!btnDemoDown.reload) {
+        btnDemoDown.reload = true;
+        t.touchStart([{ id: btnDemoIds.reload, x: cx, y: cy }]);
+      }
+    } else if (btnDemoDown.reload) {
+      btnDemoDown.reload = false;
+      t.touchEnd([btnDemoIds.reload]);
+    }
+  }
+
   /* ---------------------------------------------------------------- loop */
   var last = performance.now();
   var pausedFlash = 0, mutedFlash = 0;
@@ -71,7 +131,10 @@
     var dt = Math.min(0.05, (now - last) / 1000);
     last = now;
 
+    if (demo === 'pad') injectPad(now);
+    if (demo === 'buttons') injectButtonTouches(now);
     var it = PEEK.input.update(dt, fighter);
+    var reloadNow = it.reload;   // snapshot before endFrame() clears the edge
     if (PEEK.input.consumePause()) pausedFlash = 1.2;
     if (PEEK.input.consumeMute())  mutedFlash = 1.2;
     PEEK.input.endFrame();
@@ -113,6 +176,21 @@
       ctx.beginPath(); ctx.arc(fighter.x, fighter.y, 24, -Math.PI / 2, Math.PI / 2); ctx.stroke();
     }
 
+    /* touch buttons (PEEK-118): draw straight from PEEK.input.buttons —
+     * this overlay is what the HUD should render from the same data */
+    PEEK.input.buttons.forEach(function (b) {
+      ctx.fillStyle = b.pressed ? 'rgba(87,239,206,0.55)' : 'rgba(38,55,74,0.55)';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = b.pressed ? '#57efce' : 'rgba(171,192,213,0.6)';
+      ctx.lineWidth = b.justPressed ? 3 : 1.5;
+      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+      ctx.fillStyle = b.pressed ? '#081421' : '#abc0d5';
+      ctx.font = 'bold 18px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
+    });
+
     /* twin-stick visuals (exactly what PEEK-104's HUD should read) */
     var sticks = PEEK.input.sticks;
     ['move', 'aim'].forEach(function (k) {
@@ -132,9 +210,10 @@
     /* status text (DOM overlay, unscaled) */
     document.getElementById('flags').textContent =
       'mode=' + PEEK.input.pointerMode +
+      '  pad=' + (PEEK.input.padConnected ? 'on' : 'off') +
       '  move=(' + it.move.x.toFixed(2) + ',' + it.move.y.toFixed(2) + ')' +
       '  aim=' + (it.aimAngle * 180 / Math.PI).toFixed(0) + 'deg' +
-      '  fire=' + it.firing + '  reload=' + it.reload +
+      '  fire=' + it.firing + '  reload=' + reloadNow +
       (pausedFlash > 0 ? '  || PAUSED' : '') +
       (mutedFlash > 0 ? '  [M] MUTED' : '');
 
