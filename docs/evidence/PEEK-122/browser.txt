@@ -1,0 +1,6 @@
+844 × 390  ✓ clear status bar  ✓ reload  ✓ release  ✓ reload started  ✓ mute  ✓ release  ✓ pause  ✓ release  ✓ paused  ✓ keyboard  ✓ between taps  ✓ mouse
+Serve the checkout and open docs/evidence/PEEK-122/buttons.html.
+The test loads index.html at 844 × 390 and sends synthetic DOM inputs.
+Screenshot panels in reading order show reload, mute, pause and desktop.
+The checks sample pressed and released pixels and verify labels and actions.
+Physical touch hardware was not tested.
