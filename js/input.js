@@ -41,6 +41,17 @@
  * nothing else needs wiring (presses feed consumePause/consumeMute and
  * the reload edge exactly like the P / M / R keys).
  *
+ * Mobile shell (PEEK-125): the first canvas touch tap attempts fullscreen
+ * (documentElement.requestFullscreen) then a landscape orientation lock —
+ * both best-effort and fully guarded (feature-detected, rejections are
+ * recorded, never thrown/unhandled: iOS Safari has neither API). The page
+ * itself is hardened at document level: touchmove / gesturechange /
+ * gestureend / ctrl+wheel (trackpad pinch) are preventDefault-ed during
+ * play, so no scroll / zoom / pull-to-refresh can interrupt the duel.
+ * Coordinate mapping re-reads the canvas rect on every event, so rotation
+ * and fullscreen resizes are handled without any cached state. None of
+ * this changes twin-stick, WASD/mouse, gamepad or touch-button behaviour.
+ *
  * `PEEK.input._test.*` exposes the raw handlers (logical coords) so logic
  * tests can drive input without a DOM. Not for gameplay code.
  * ========================================================================= */
@@ -96,7 +107,9 @@
     pointerMode: 'none',
     pad: { connected: false },                        // HUD/status flag
     padPrev: { x: false, start: false, back: false }, // pad button edge detect
-    padOverride: null                                 // fake pad for tests/QA
+    padOverride: null,                                // fake pad for tests/QA
+    fsImpl: null,                                     // fake fullscreen (tests)
+    orientImpl: null                                  // fake orientation lock
   };
 
   /* Live Intent object: stable identity, read it fresh every frame. */
@@ -432,12 +445,101 @@
     };
   }
 
+  /* ---------------- mobile shell hardening (PEEK-125) -------------------
+   * Fullscreen on the first touch tap + landscape lock attempt + page-level
+   * scroll/zoom/pull-refresh blocking. All best-effort: every API is
+   * feature-detected and every rejection is recorded, never thrown. */
+
+  var mob = { tapped: false, fsAttempts: 0, fsGranted: 0,
+              orientAttempts: 0, errors: [] };
+
+  function noteErr(kind, err) {
+    if (mob.errors.length < 8) {
+      mob.errors.push(kind + ':' + (err && err.name ? err.name : 'error'));
+    }
+  }
+
+  /* Landscape lock. Needs fullscreen on Chrome/Android; silently unavailable
+   * on iOS Safari / desktops. Injectable via _test.setOrientImpl for tests. */
+  function attemptOrientation() {
+    var lock = s.orientImpl;
+    if (!lock) {
+      var so = (typeof screen !== 'undefined') ? screen.orientation : null;
+      if (!so || typeof so.lock !== 'function') return;
+      lock = so.lock.bind(so);
+    }
+    mob.orientAttempts++;
+    try {
+      var p = lock('landscape');
+      if (p && typeof p.catch === 'function') {
+        p.catch(function (err) { noteErr('orient', err); });
+      }
+    } catch (err) { noteErr('orient', err); }
+  }
+
+  /* First canvas touch tap -> request fullscreen on the document element
+   * (keeps the CSS grid layout inside the fullscreen viewport). Once per
+   * session; no re-request if the user later exits fullscreen on purpose.
+   * Injectable via _test.setFsImpl for tests (DOM-free fake). */
+  function requestFullscreenOnce() {
+    if (mob.tapped) return;
+    mob.tapped = true;
+    var el = (typeof document !== 'undefined' && document.documentElement) || null;
+    var req = s.fsImpl;
+    if (!req) {
+      if (!el || typeof el.requestFullscreen !== 'function') return;
+      req = el.requestFullscreen.bind(el);
+    }
+    mob.fsAttempts++;
+    try {
+      var opts = el ? { navigationUI: 'hide' } : undefined;
+      var p = req.call(el, opts);
+      if (p && typeof p.then === 'function') {
+        p.then(
+          function () { mob.fsGranted++; attemptOrientation(); },
+          function (err) { noteErr('fs', err); attemptOrientation(); }
+        )['catch'](function () { /* never an unhandled rejection */ });
+      } else {
+        attemptOrientation();          // sync / undefined return (test fakes)
+      }
+    } catch (err) {
+      noteErr('fs', err);
+      attemptOrientation();
+    }
+  }
+
+  /* Page-level blockers: pull-to-refresh / rubber-band scroll / iOS pinch
+   * live on touches OUTSIDE the canvas (the canvas already preventDefaults
+   * in its own non-passive handlers). preventDefault of a touchmove never
+   * stops other listeners, so sticks/buttons are unaffected. */
+  function blockPageTouchMove(e) { e.preventDefault(); }
+  function blockPageWheel(e) { if (e.ctrlKey) e.preventDefault(); }
+
+  function installPageBlockers() {
+    if (typeof document === 'undefined' ||
+        typeof document.addEventListener !== 'function') return;
+    document.addEventListener('touchmove', blockPageTouchMove, { passive: false });
+    document.addEventListener('gesturechange', prevent);   // iOS pinch zoom
+    document.addEventListener('gestureend', prevent);
+    document.addEventListener('wheel', blockPageWheel, { passive: false });
+  }
+
+  function removePageBlockers() {
+    if (typeof document === 'undefined' ||
+        typeof document.removeEventListener !== 'function') return;
+    document.removeEventListener('touchmove', blockPageTouchMove);
+    document.removeEventListener('gesturechange', prevent);
+    document.removeEventListener('gestureend', prevent);
+    document.removeEventListener('wheel', blockPageWheel);
+  }
+
   /* ------------------------- DOM wiring (init) -------------------------- */
 
   function prevent(e) { e.preventDefault(); }
 
   function domTouchStart(e) {
     e.preventDefault();
+    requestFullscreenOnce();       // first tap only (PEEK-125, self-guarded)
     var ts = [];
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i];
@@ -513,15 +615,23 @@
     canvas.addEventListener('mousedown', domMouseDown);
     canvas.addEventListener('contextmenu', prevent);
     canvas.addEventListener('dblclick', prevent);
-    window.addEventListener('mouseup', domMouseUp);
-    window.addEventListener('mousemove', domMouseMove);
-    window.addEventListener('keydown', domKeyDown);
-    window.addEventListener('keyup', domKeyUp);
-    window.addEventListener('blur', onBlurOrHide);
-    document.addEventListener('visibilitychange', function () {
-      if (document.hidden) releaseAll();
-    });
-    document.addEventListener('gesturestart', prevent);   // iOS pinch zoom
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('mouseup', domMouseUp);
+      window.addEventListener('mousemove', domMouseMove);
+      window.addEventListener('keydown', domKeyDown);
+      window.addEventListener('keyup', domKeyUp);
+      window.addEventListener('blur', onBlurOrHide);
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      document.addEventListener('gesturestart', prevent);   // iOS pinch zoom
+      installPageBlockers();         // page scroll/zoom/pull-refresh (PEEK-125)
+    }
+  }
+
+  /* Release everything when the tab is hidden (PEEK-102; named for detach) */
+  function onVisibilityChange() {
+    if (document.hidden) releaseAll();
   }
 
   function detach() {
@@ -543,7 +653,9 @@
       window.removeEventListener('blur', onBlurOrHide);
     }
     if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('gesturestart', prevent);
+      removePageBlockers();
     }
     s.canvas = null;
     releaseAll();
@@ -597,6 +709,9 @@
       touchEnd: onTouchEnd,
       releaseAll: releaseAll,
       padFrame: function (pad) { s.padOverride = pad; }, // fake gamepad in
+      setFsImpl: function (fn) { s.fsImpl = fn; },       // fake fullscreen API
+      setOrientImpl: function (fn) { s.orientImpl = fn; },
+      mobile: function () { return mob; },               // PEEK-125 counters
       state: s
     }
   };

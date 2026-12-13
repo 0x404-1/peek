@@ -1,0 +1,4 @@
+"PAGE-BLOCK body touchmove defaultPrevented=true
+"FS-ONCE m={"tapped":true,"fsAttempts":1,"fsGranted":0,"orientAttempts":0,"errors":[]}
+"STICKS move={"x":0.7871965221871833,"y":0.616702225921395} aimActive=true fire=true
+"BTN-BLOCK pause.pressed=true consume=false

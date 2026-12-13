@@ -2,9 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>PEEK · First to five</title>
   <link rel="stylesheet" href="css/style.css">
+  <style>
+    /* PEEK-125 mobile shell hardening (input.js owns the JS blockers):
+     * no page pinch/double-tap zoom, no scroll/pull-to-refresh, no text
+     * selection or long-press callout while playing. Canvas layout and the
+     * portrait rotation hint stay owned by css/style.css. */
+    html, body {
+      touch-action: none;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+  </style>
 </head>
 <body>
   <canvas width="960" height="540" aria-label="PEEK. Choose Easy, Normal or Hard. Enter starts a duel. WASD moves, mouse aims and fires. R reloads, P pauses, M mutes."></canvas>
