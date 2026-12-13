@@ -58,25 +58,33 @@ Loads the real config/arena/combat/bot; `Math.random` is seeded per
 run so combat spread is reproducible too. Run:
 `node docs/evidence/PEEK-113/simulate.js` (exit 0, all checks pass).
 
-### A) 20 seeded Easy navigation sims (passive player archetypes ×20)
+### A) 20 seeded navigation sims × 3 difficulties (60 rounds)
 
-- **Reaches LOS or a peek spot every round: 20/20** LOS (first LOS
-  2.4–8.6s in 19/20; one hider round at 18.7s, peek spot reached at
-  1.4s). Picked peek spot reached 20/20, peek-out 20/20.
-- **Max stuck time: 0.0s** overall (acceptance < 0.5s).
-- **Wall clipping: 0 frames** (centre never closer than radius−0.01
-  to a wall rect, Euclidean). **Shots without LOS: 0. Shots while
-  moving: 0.** No timeouts.
+Per the PEEK-113 update (stuck/vibrating reported on Easy, Normal
+**and** Hard), navigation acceptance runs on all three difficulties
+with identical seeds/archetypes. Results are identical per difficulty
+(navigation is shared code; only combat tuning differs):
 
-### B) 10-second wall-contact vibration sims (bot starts touching a shutter)
+- **Reaches LOS or a peek spot every round: 20/20 on each difficulty**
+  (first LOS 2.4–8.6s in 19/20 per difficulty; one hider round at
+  18.7s, peek spot reached at 1.4s). Peek spot reached 20/20,
+  peek-out 20/20, per difficulty.
+- **Max stuck time: 0.0s** on every difficulty (acceptance < 0.5s).
+- **Wall clipping: 0 frames** all difficulties (centre never closer
+  than radius−0.01 to a wall rect, Euclidean). **Shots without LOS: 0.
+  Shots while moving: 0.** No timeouts.
 
-- Max stuck **0.0s**; wall contact ≤ **0.083s** continuous.
+### B) 10-second wall-contact vibration sims (3 placements × 3 difficulties)
+
+- Max stuck **0.0s** on all 9 runs; wall contact ≤ **0.083s** continuous.
 - Vibration discriminator: worst full moving-second still **travels
   146.7px** (odometer) — engage strafing back-and-forth has near-zero
   *net* progress over 1s but full travel; a push-in/push-out jam has
   ~zero travel. Intent x-flips ≤10 per run (normal cornering/strafe
-  reversals, not per-frame oscillation). One setup ends by death at
-  0.98s before a full moving-second window forms (stuck/contact 0).
+  reversals, not per-frame oscillation). Several runs end by killing
+  the passive player (0.5–1.8s, after leaving wall contact) before a
+  full moving-second window forms; stuck/contact metrics cover those.
+  The wall-contact phase itself is the first ~0.1s in every run.
 
 ### C) Difficulty tuning (40 seeds × 3 difficulties × 2 scripted players)
 

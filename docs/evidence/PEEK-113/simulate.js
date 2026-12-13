@@ -1,8 +1,9 @@
 // PEEK-113 seeded simulation evidence (not shipped game code).
 // Loads the REAL js/config.js, js/arena.js, js/combat.js, js/bot.js and runs:
-//   A) 20 seeded Easy navigation sims (passive player archetypes):
-//      bot must reach line of sight or a peek spot every round.
-//   B) 10-second wall-contact vibration sims (3 placements).
+//   A) 20 seeded navigation sims PER DIFFICULTY (60 rounds, passive
+//      player archetypes): bot must reach line of sight or a peek
+//      spot every round, on Easy, Normal and Hard alike.
+//   B) 10-second wall-contact vibration sims (3 placements x 3 difficulties).
 //   C) Difficulty tuning duels vs scripted new-player and strong-player
 //      archetypes on easy/normal/hard.
 // Math.random is temporarily replaced with a seeded PRNG during each run
@@ -162,31 +163,45 @@ const PLAYER_SPOTS = [
   {name: 'roamer', start: A.SPAWNS.player, policy: (rng) => roamerPolicy(rng)}
 ];
 
-const results = {easyNav: [], vibration: [], tuning: {}, checks: {}};
+const results = {navByDifficulty: {easy: [], normal: [], hard: []}, vibration: [], tuning: {}, checks: {}};
+const DIFFS = ['easy', 'normal', 'hard'];
 
-// ---- A) 20 seeded Easy navigation sims -----------------------------------
-for (let seed = 1; seed <= 20; seed++) {
-  const spot = PLAYER_SPOTS[seed % PLAYER_SPOTS.length];
-  const r = runRound({
-    seed: 1000 + seed, difficulty: 'easy', seconds: C.roundTime,
-    playerStart: spot.start, playerPolicy: spot.policy(seed) || spot.policy()
-  });
-  // roamerPolicy factory above needs rng at call time; runRound passes rng.
-  r.archetype = spot.name;
-  results.easyNav.push(r);
+// ---- A) 20 seeded navigation sims PER DIFFICULTY (60 rounds) ------------
+// PEEK-113 update: stuck/vibrating was reported on Easy, Normal AND Hard,
+// so navigation acceptance runs on all three (same seeds/archetypes per
+// difficulty for a paired comparison; navigation code is shared, combat
+// tuning differs by difficulty).
+for (const diff of DIFFS) {
+  for (let seed = 1; seed <= 20; seed++) {
+    const spot = PLAYER_SPOTS[seed % PLAYER_SPOTS.length];
+    const r = runRound({
+      seed: 1000 + seed, difficulty: diff, seconds: C.roundTime,
+      playerStart: spot.start, playerPolicy: spot.policy(seed) || spot.policy()
+    });
+    r.archetype = spot.name;
+    results.navByDifficulty[diff].push(r);
+  }
 }
-results.checks.easyBotFindsPlayerEveryRound = results.easyNav.every(r => r.firstLosAt !== null || r.reachedPeekSpotAt !== null);
-results.checks.easyMaxStuckUnder0_5 = results.easyNav.every(r => r.maxStuck < 0.5);
-results.easyNavSummary = {
-  rounds: results.easyNav.length,
-  reachedLos: results.easyNav.filter(r => r.firstLosAt !== null).length,
-  reachedPeek: results.easyNav.filter(r => r.reachedPeekSpotAt !== null).length,
-  peeksOut: results.easyNav.filter(r => r.peekOutAt !== null).length,
-  maxStuckOverall: Math.max(...results.easyNav.map(r => r.maxStuck)),
-  timeouts: results.easyNav.filter(r => r.outcome === 'timeout').length,
-  wallClips: results.easyNav.reduce((s, r) => s + r.wallClipFrames, 0),
-  shotsWithoutLos: results.easyNav.reduce((s, r) => s + r.shotsWithoutLos, 0)
-};
+const navAll = DIFFS.flatMap(d => results.navByDifficulty[d]);
+results.checks.navBotFindsPlayerEveryRoundAllDifficulties =
+  navAll.every(r => r.firstLosAt !== null || r.reachedPeekSpotAt !== null);
+results.checks.navMaxStuckUnder0_5AllDifficulties = navAll.every(r => r.maxStuck < 0.5);
+results.navSummary = {};
+for (const diff of DIFFS) {
+  const rs = results.navByDifficulty[diff];
+  results.navSummary[diff] = {
+    rounds: rs.length,
+    reachedLos: rs.filter(r => r.firstLosAt !== null).length,
+    reachedPeek: rs.filter(r => r.reachedPeekSpotAt !== null).length,
+    peeksOut: rs.filter(r => r.peekOutAt !== null).length,
+    maxFirstLosAt: Math.max(...rs.map(r => r.firstLosAt === null ? 999 : r.firstLosAt)),
+    maxStuckOverall: Math.max(...rs.map(r => r.maxStuck)),
+    timeouts: rs.filter(r => r.outcome === 'timeout').length,
+    wallClips: rs.reduce((s, r) => s + r.wallClipFrames, 0),
+    shotsWithoutLos: rs.reduce((s, r) => s + r.shotsWithoutLos, 0),
+    shotsWhileMoving: rs.reduce((s, r) => s + r.shotsWhileMoving, 0)
+  };
+}
 
 // ---- B) Wall-contact vibration sims (10s each) ---------------------------
 const touchSetups = [
@@ -194,13 +209,17 @@ const touchSetups = [
   {name: 'shutter-nw-corner', botStart: {x: 554, y: 224}, playerStart: {x: 480, y: 270}},
   {name: 'left-shutter-east-face', botStart: {x: 406, y: 270}, playerStart: {x: 300, y: 270}}
 ];
-for (const s of touchSetups) {
-  const r = runRound({
-    seed: 555, difficulty: 'easy', seconds: 10,
-    botStart: s.botStart, playerStart: s.playerStart, playerPolicy: idlePolicy
-  });
-  r.setup = s.name;
-  results.vibration.push(r);
+// Run on all three difficulties (navigation is shared code, but the
+// acceptance claim is per-difficulty: no stuck/vibration anywhere).
+for (const diff of DIFFS) {
+  for (const s of touchSetups) {
+    const r = runRound({
+      seed: 555, difficulty: diff, seconds: 10,
+      botStart: s.botStart, playerStart: s.playerStart, playerPolicy: idlePolicy
+    });
+    r.setup = s.name;
+    results.vibration.push(r);
+  }
 }
 results.checks.vibrationNoStuckOver0_5 = results.vibration.every(r => r.maxStuck < 0.5);
 results.checks.vibrationNoWallClip = results.vibration.every(r => r.wallClipFrames === 0);
@@ -285,19 +304,19 @@ for (const [archName, arch] of Object.entries(ARCHETYPES)) {
 }
 const allTuning = Object.values(results.tuning).flatMap(d => Object.values(d));
 results.checks.noTuningTimeouts = allTuning.every(d => d.timeouts === 0);
-results.checks.noBlindFireAnywhere = [...results.easyNav, ...results.vibration]
+results.checks.noBlindFireAnywhere = [...navAll, ...results.vibration]
   .every(r => r.shotsWithoutLos === 0) && allTuning.every(d => d.shotsWithoutLos === 0);
-results.checks.noMovingFireAnywhere = [...results.easyNav, ...results.vibration]
+results.checks.noMovingFireAnywhere = [...navAll, ...results.vibration]
   .every(r => r.shotsWhileMoving === 0) && allTuning.every(d => d.shotsWhileMoving === 0);
-results.checks.noWallClipAnywhere = [...results.easyNav, ...results.vibration]
+results.checks.noWallClipAnywhere = [...navAll, ...results.vibration]
   .every(r => r.wallClipFrames === 0) && allTuning.every(d => d.wallClips === 0);
-results.checks.allMaxStuckUnder0_5 = [...results.easyNav, ...results.vibration]
+results.checks.allMaxStuckUnder0_5 = [...navAll, ...results.vibration]
   .every(r => r.maxStuck < 0.5) && allTuning.every(d => d.maxStuckOverall < 0.5);
 
 results.allChecksPassed = Object.values(results.checks).every(Boolean);
 fs.writeFileSync(path.join(__dirname, 'results.json'), JSON.stringify(results, null, 2));
-console.log('easyNav summary:', JSON.stringify(results.easyNavSummary));
-console.log('vibration:', results.vibration.map(r => `${r.setup}: stuck=${r.maxStuck}s contact=${r.maxWallContact}s flips=${r.moveFlips} min1sProg=${r.minRolling1sProgress}px min1sOdo=${r.minRolling1sOdometer}px outcome=${r.outcome}@${r.endTime}s`).join('\n'));
+for (const diff of DIFFS) console.log(`nav ${diff} summary:`, JSON.stringify(results.navSummary[diff]));
+console.log('vibration:', results.vibration.map(r => `${r.difficulty}/${r.setup}: stuck=${r.maxStuck}s contact=${r.maxWallContact}s flips=${r.moveFlips} min1sProg=${r.minRolling1sProgress}px min1sOdo=${r.minRolling1sOdometer}px outcome=${r.outcome}@${r.endTime}s`).join('\n'));
 for (const [arch, per] of Object.entries(results.tuning)) {
   for (const [diff, d] of Object.entries(per)) {
     console.log(`${arch} vs ${diff}: bot ${d.botWins} - player ${d.playerWins}, timeouts ${d.timeouts}, avg ${d.avgEndTime}s, maxStuck ${d.maxStuckOverall}s`);
