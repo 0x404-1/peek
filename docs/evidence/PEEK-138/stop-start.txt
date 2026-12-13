@@ -1,0 +1,36 @@
+# PEEK-138 transcript — guard + stop/start cycle
+# date: 2026-12-13T09:18:31Z
+
+$ bash scripts/tailscale-funnel.sh start   # FUNNEL_PORT=443 guard
+error: refusing Funnel :443: Learning Playground owns it. Use FUNNEL_PORT=8443 (default) or 10000; override with PEEK_ALLOW_443=1 only if you mean to replace LP.
+exit=1
+
+$ bash scripts/tailscale-funnel.sh stop
+PEEK Funnel :8443 and the :8100 static server stopped.
+Learning Playground :443 is untouched.
+
+$ ss -ltn | grep ':8100 '   # expect nothing
+(8100 closed)
+
+$ curl -s -o /dev/null -w '%{http_code}' https://learning-playground.tail200d32.ts.net:8443/   # expect failure while stopped
+curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading
+000
+(public down, expected)
+
+$ curl -s -o /dev/null -w '%{http_code}' https://learning-playground.tail200d32.ts.net/   # LP unaffected
+200
+
+$ bash scripts/tailscale-funnel.sh start
+Staging the PEEK app in /home/x/.local/share/peek/tailscale/share ...
+Staged index.html, css/ and js/ only (no .git, docs or tests).
+Serving /home/x/.local/share/peek/tailscale/share on http://127.0.0.1:8100 ...
+Static server up (pid 153340).
+Publishing PEEK through Tailscale Funnel :8443 ...
+PEEK Funnel: https://learning-playground.tail200d32.ts.net:8443/
+
+Public link: https://learning-playground.tail200d32.ts.net:8443/
+Local copy:  http://127.0.0.1:8100/
+Friend: open the public link. After an update run: bash scripts/tailscale-funnel.sh refresh
+
+$ curl -s -o /dev/null -w '%{http_code}' https://learning-playground.tail200d32.ts.net:8443/   # back up
+200

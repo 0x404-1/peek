@@ -1,0 +1,26 @@
+# PEEK-138 transcript — refresh on branch peek-138 @ 063bd3e
+# date: 2026-12-13T09:18:22Z
+
+$ bash scripts/tailscale-funnel.sh refresh
+Staging the PEEK app in /home/x/.local/share/peek/tailscale/share ...
+Staged index.html, css/ and js/ only (no .git, docs or tests).
+Static server already running on 127.0.0.1:8100 (pid 152218).
+Funnel :8443 still points at http://127.0.0.1:8100.
+
+Updated. Public link unchanged: https://learning-playground.tail200d32.ts.net:8443/
+Friend: refresh the browser (hard refresh if it looks cached).
+
+$ curl -s https://learning-playground.tail200d32.ts.net:8443/build.txt
+PEEK share build
+time: 2026-12-13T09:18:22Z
+commit: 063bd3e
+
+$ curl -s http://127.0.0.1:8100/build.txt
+PEEK share build
+time: 2026-12-13T09:18:22Z
+commit: 063bd3e
+
+$ curl -s -o /dev/null -w '%{http_code}' https://learning-playground.tail200d32.ts.net/   # LP :443 must stay 200
+200
+$ curl -s -o /dev/null -w '%{http_code}' https://learning-playground.tail200d32.ts.net:8443/  # PEEK
+200
