@@ -1,0 +1,51 @@
+PEEK-116 pre-flight — local Node (not CI)
+Node v24.22.2
+Command: node --test
+Base: e52805656abe17ffca3295138b320950da25cdfb
+
+✔ tap cone, moving spray cap, recovery, reload and arena collision (8.819256ms)
+✔ wall occludes target, swept grazing hit, death once (8.295543ms)
+✔ dummy match, pause, capped frame, first to five and restart (119.654879ms)
+✔ arena exports the frozen contract surface (4.225428ms)
+✔ walls are valid rects inside the map bounds (0.609809ms)
+✔ map is 180-degree rotationally symmetric (fair duel) (1.033774ms)
+✔ spawns are at opposite ends and clear of every wall (1.787795ms)
+✔ 10-14 waypoints, reachable (>=16px from walls, inside bounds) (1.290668ms)
+✔ walls: every pair keeps a fighter-diameter gap (no double overlap) (7.277013ms)
+✔ map stays connected: a 16px fighter can walk spawn -> spawn (BFS) (64.212343ms)
+✔ waypoints: no isolated nav targets (each sees at least one other) (4.608831ms)
+✔ LOS: shutters block spawn-to-spawn; lane opens after moving (PEEK-110) (3.368138ms)
+✔ collideCircle: cannot overlap any wall or leave bounds (148.742076ms)
+✔ collideCircle mutates in place, returns same ref, no drift when resting on a wall (1.330722ms)
+✔ rayHitWall: distances, lane rays hit the shutters, maxDist respected (1.177095ms)
+✔ arena.draw works with a stub ctx (QA helper) (1.765116ms)
+✔ initial intent matches the frozen Intent shape (2.610171ms)
+✔ WASD: normalized move, diagonals included, releases to zero (0.529222ms)
+✔ R reload is a one-shot edge (endFrame) and self-expires via TTL (1.776972ms)
+✔ P / Esc / M produce edge flags, repeat-guarded, consumed once (0.438504ms)
+✔ mouse: aims at player, hold LMB fires, release stops (0.554255ms)
+✔ mouse aim works via setPlayer without per-frame player arg (0.306125ms)
+✔ twin-stick touch: both thumbs at once (move + aim + fire) (1.364821ms)
+✔ touch: aim stick below deadzone neither aims nor fires (0.311279ms)
+✔ touch: left half moves, right half aims, occupied half ignores extra finger (0.490216ms)
+✔ touch move overrides keyboard, keyboard resumes after release (1.58998ms)
+✔ stick visuals expose HUD-ready data (0.502087ms)
+✔ pointerMode transitions touch -> mouse -> touch (0.345385ms)
+✔ update() returns the live intent object (stable identity) (0.22094ms)
+✔ releaseAll clears keys/sticks/mouse (used on blur) (0.373939ms)
+✔ frozen config values match the board contract (10.513253ms)
+✔ recoil: base spread, stationary spray, moving spray, cap (2.27402ms)
+✔ recoil recovery: 0.35/s moving, 0.6/s standing still, floor at base (4.435069ms)
+✔ bullets stop at walls and cannot hit a target behind them (2.094572ms)
+✔ bot never fires without line of sight (static occluded setup) (23.835973ms)
+✔ bot fires only with LOS and never moves while firing (live loop) (71.897902ms)
+✔ scripted round ends by death (open lane duel) (55.505559ms)
+✔ scripted round ends by timeout when the bot never sees the player (136.249187ms)
+ℹ tests 38
+ℹ suites 0
+ℹ pass 38
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 678.781275
