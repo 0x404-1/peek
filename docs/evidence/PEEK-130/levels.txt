@@ -1,0 +1,17 @@
+OfflineAudioContext 48000 Hz mono
+cue          peak     first 100ms RMS
+shot         0.18956  0.02906
+hit          0.12438  0.02064
+death        0.14171  0.02721
+reload       0.16581  0.01861
+countdown    0.08932  0.02231
+round        0.09241  0.02085
+click        0.09128  0.01408
+whole render peak 0.331534
+paired KO 0.299882
+stress 0.331534
+muted 0.000000
+unmute click 0.092104
+old notes after unmute 0.000000
+combat reload 0.170967
+PASS
