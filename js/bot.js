@@ -32,7 +32,7 @@
     // peeks and wider strafe variation (all expert-gated below so
     // Easy/Normal/Hard behave exactly as in PEEK-121). Target vs the
     // strong scripted player: ~65–75% round wins.
-    expert: {reaction: 0.02, aimError: 0.006, turnRate: 7.0, burst: 0.4, strafeTime: [0.35, 0.8], lead: 0.1, settleFloor: 0.25, initialStrafe: 0.04, peekEvery: [1.7, 3.0], memory: 3.0, fakePeekChance: 0.35}
+    expert: {reaction: 0.01, aimError: 0.004, turnRate: 7.5, burst: 0.34, strafeTime: [0.35, 0.8], lead: 0.1, settleFloor: 0.25, initialStrafe: 0.04, peekEvery: [1.7, 3.0], memory: 3.0, fakePeekChance: 0.35}
   };
 
   var MEMORY_TIME = 2.0;      // s, remembers last seen position this long
@@ -341,6 +341,25 @@
   }
   function invalidatePath(state) { state.path = null; }
 
+  // PEEK-132 expert helpers. Side key identifies a peek by its corner
+  // and swing direction; nearestCornerTo uses arena knowledge only.
+  function peekSideKey(spot) {
+    return Math.round(spot.corner.x / 8) + ':' + Math.round(spot.corner.y / 8) + ':' +
+      Math.sign(spot.exposed.x - spot.hidden.x) + ',' + Math.sign(spot.exposed.y - spot.hidden.y);
+  }
+  function nearestCornerTo(x, y) {
+    var ws = walls(), best = null, bd = Infinity;
+    for (var i = 0; i < ws.length; i++) {
+      var w = ws[i];
+      var cs = [{x: w.x, y: w.y}, {x: w.x + w.w, y: w.y}, {x: w.x, y: w.y + w.h}, {x: w.x + w.w, y: w.y + w.h}];
+      for (var j = 0; j < cs.length; j++) {
+        var d = dist(x, y, cs[j].x, cs[j].y);
+        if (d < bd) { bd = d; best = cs[j]; }
+      }
+    }
+    return best;
+  }
+
   // Pick a cover edge to peek: a wall corner, a hidden spot tucked behind
   // the wall face near it, and an exposed spot just past the corner.
   // PEEK-113: candidates are ranked by Euclidean distance, then the best
@@ -350,6 +369,19 @@
     var ws = walls();
     if (!ws.length) return null;
     var r = radius(), faceOff = r + 14, tuck = 26, out = 34;
+    // PEEK-132 wide/narrow peeks (expert only): scale how far past the
+    // corner the exposed spot swings. Wide commits (fast swing, more
+    // exposure), narrow only shoulders past the edge. Candidates still
+    // pass the same navPointFree/segClear validation below.
+    var widthFactor = 1, widthKind = null;
+    if (state.difficulty === 'expert') {
+      if (state.pendingSwing) { widthFactor = 1.3; widthKind = 'swing'; }
+      else {
+        var wr = state.rng();
+        if (wr < 0.2) { widthFactor = 1.25; widthKind = 'wide'; }
+        else if (wr < 0.55) { widthFactor = 0.55; widthKind = 'narrow'; }
+      }
+    }
     var cands = [];
     for (var i = 0; i < ws.length; i++) {
       var w = ws[i];
@@ -366,12 +398,12 @@
       for (var j = 0; j < corners.length; j++) {
         var cn = corners[j];
         var hidden = {x: cn.x + cn.ox * faceOff + cn.ix * tuck, y: cn.y + cn.oy * faceOff + cn.iy * tuck};
-        var exposed = {x: cn.x + cn.ox * faceOff - cn.ix * out, y: cn.y + cn.oy * faceOff - cn.iy * out};
+        var exposed = {x: cn.x + cn.ox * faceOff - cn.ix * out * widthFactor, y: cn.y + cn.oy * faceOff - cn.iy * out * widthFactor};
         if (!navPointFree(hidden.x, hidden.y, r + 2) || !navPointFree(exposed.x, exposed.y, r + 2)) continue;
         if (!segClear(hidden.x, hidden.y, exposed.x, exposed.y, r + 1)) continue;
         var faceSign = (bot.x - cn.x) * cn.ox + (bot.y - cn.y) * cn.oy;
         var score = dist(bot.x, bot.y, hidden.x, hidden.y) + (faceSign < 0 ? 400 : 0);
-        cands.push({hidden: hidden, exposed: exposed, faceAngle: Math.atan2(-cn.iy, -cn.ix), corner: {x: cn.x, y: cn.y}, score: score});
+        cands.push({hidden: hidden, exposed: exposed, faceAngle: Math.atan2(-cn.iy, -cn.ix), corner: {x: cn.x, y: cn.y}, score: score, widthKind: widthKind});
       }
     }
     cands.sort(function (a, b) { return a.score - b.score; });
@@ -392,6 +424,16 @@
     // of always the nearest one. All picks remain path-validated.
     validated.sort(function (a, b) { return a.planLength - b.planLength; });
     var eligible = validated.filter(function (c) { return c.planLength <= bestLen * 1.25 + 100; });
+    // PEEK-132 (expert only): never repeat the previous peek side when
+    // any alternative exists — a readable corner habit gets pre-aimed
+    // after once. Swing peeks take the shortest different side.
+    if (state.difficulty === 'expert' && eligible.length) {
+      var pool = eligible.filter(function (c) { return peekSideKey(c) !== state.lastPeekSide; });
+      if (!pool.length) { pool = eligible; state.peekRepeatFallbacks = (state.peekRepeatFallbacks || 0) + 1; }
+      if (state.pendingSwing) return pool[0];
+      if (state.rng() < 0.6) return pool[Math.floor(state.rng() * pool.length)];
+      return pool[0];
+    }
     if (state.rng && state.rng() < 0.4 && eligible.length > 1) {
       return eligible[Math.floor(state.rng() * eligible.length)];
     }
@@ -427,6 +469,14 @@
       strafeDir: 1,
       peekSpot: null,
       fakePeek: false,          // expert only: brief decoy exposure
+      pendingSwing: false,      // expert: next peek swings wide after a fake
+      peekKind: null,           // wide | narrow | swing | null (last pick)
+      lastPeekSide: null,       // expert: side key of previous peek
+      lastPauseBucket: null,    // expert: short|long, alternated per peek
+      lastHoldBucket: null,
+      preAimPoint: null,        // expert: corner near last-seen to pre-aim
+      lastThreatAngle: null,    // bearing to player at last visual contact
+      peekRepeatFallbacks: 0,   // expert: times no different side existed
       peekTimer: 0,
       peekCooldown: 1.2,       // first peek comes soon so it is easy to scout
       retreatTimer: 0,
@@ -487,8 +537,18 @@
     // PEEK-131 fake peek (expert only): briefly expose then duck out
     // early and re-peek elsewhere soon after, drawing fire/attention.
     // Short-circuit keeps Easy/Normal/Hard rng streams untouched.
-    state.fakePeek = state.difficulty === 'expert' &&
+    state.fakePeek = state.difficulty === 'expert' && !state.pendingSwing &&
       state.rng() < (DIFFICULTIES.expert.fakePeekChance || 0);
+    state.peekKind = spot.widthKind || null;
+    if (state.difficulty === 'expert') {
+      state.lastPeekSide = peekSideKey(spot);
+      if (state.pendingSwing && spot.widthKind === 'swing') state.pendingSwing = false;
+      // Pre-aim: if we recently saw the player, the likely place they
+      // reappear is the corner nearest that last-seen spot (arena
+      // knowledge + memory only — no current-LOS information used).
+      state.preAimPoint = null;
+      if (state.lastSeen) state.preAimPoint = nearestCornerTo(state.lastSeen.x, state.lastSeen.y);
+    }
     invalidatePath(state);
     var speed = config().botSpeed || 200;
     state.peekTimer = clamp((spot.planLength || 300) / speed + 1.5, 2.5, 6);
@@ -502,8 +562,12 @@
     state.fakePeek = false;
     var pe = state.peekEvery || [2.5, 5.0];
     state.peekCooldown = pe[0] + state.rng() * (pe[1] - pe[0]);
-    // After a fake peek the expert re-peeks elsewhere quickly.
-    if (wasFake && state.difficulty === 'expert') state.peekCooldown *= 0.45;
+    // After a fake peek the expert swings the other side wide, soon:
+    // bait the shot at the decoy, then punish the corner immediately.
+    if (wasFake && state.difficulty === 'expert') {
+      state.peekCooldown = Math.min(state.peekCooldown * 0.45, 0.35);
+      state.pendingSwing = true;
+    }
     invalidatePath(state);
   }
   // Patrol order: a greedy nearest-neighbour tour over the waypoint list
@@ -586,6 +650,7 @@
         }
       }
       state.lastSeen = {x: player.x, y: player.y};
+      state.lastThreatAngle = angleTo(bot.x, bot.y, player.x, player.y);
       state.memoryTimer = state.memoryTime || MEMORY_TIME;
     } else if (state.memoryTimer > 0) {
       state.memoryTimer = Math.max(0, state.memoryTimer - dt);
@@ -714,15 +779,32 @@
       // once reloaded and back near spawn (or after 2.2s), resume play;
       // retreatHp re-arming prevents an immediate re-retreat loop.
       var nearHome = anchor ? dist(bot.x, bot.y, anchor.x, anchor.y) < 110 : false;
-      if ((state.retreatTimer > 1 && recovered && safe) ||
+      // PEEK-132 bait retreat (expert): pull back only until reloaded
+      // and not actively seen, then re-engage the remembered threat
+      // instead of forgetting it — pursuers chase the 'retreat'.
+      var expertBaitExit = state.difficulty === 'expert' && recovered &&
+        state.retreatTimer > 0.7 && (safe || nearHome || state.retreatTimer > 1.1);
+      if (expertBaitExit ||
+          (state.retreatTimer > 1 && recovered && safe) ||
           (state.retreatTimer > 1.1 && recovered && nearHome) ||
           state.retreatTimer > 1.5) {
         state.retreatHp = hp;
-        state.mode = 'patrol';
         invalidatePath(state);
-        state.peekCooldown = Math.min(state.peekCooldown, 0.4);
-        state.lastSeen = null;
-        state.memoryTimer = 0;
+        if (state.difficulty === 'expert' && expertBaitExit && state.lastSeen) {
+          state.mode = 'hunt';
+          state.memoryTimer = Math.max(state.memoryTimer, 1.2);
+          state.peekCooldown = Math.min(state.peekCooldown, 0.15);
+        } else if (state.difficulty === 'expert' && expertBaitExit) {
+          state.mode = 'patrol';
+          state.peekCooldown = Math.min(state.peekCooldown, 0.15);
+          state.lastSeen = null;
+          state.memoryTimer = 0;
+        } else {
+          state.mode = 'patrol';
+          state.peekCooldown = Math.min(state.peekCooldown, 0.4);
+          state.lastSeen = null;
+          state.memoryTimer = 0;
+        }
       }
     } else if (state.mode === 'engage' && aimPoint) {
       state.engageTimer -= dt;
@@ -786,9 +868,12 @@
       desiredAngle = angleTo(bot.x, bot.y, ax, ay) + state.aimBias * aimErrorScale(state);
     } else if (state.mode === 'hunt' && state.lastSeen) {
       var huntKey = 'hunt:' + Math.round(state.lastSeen.x / 30) + ',' + Math.round(state.lastSeen.y / 30);
-      var fol = followPath(state, bot, state.lastSeen, 26, huntKey);
+      var fol = followPath(state, bot, state.lastSeen, state.difficulty === 'expert' ? 18 : 26, huntKey);
       move = fol.arrived ? {x: 0, y: 0} : fol.dir;
       desiredAngle = angleTo(bot.x, bot.y, state.lastSeen.x, state.lastSeen.y);
+      // PEEK-132 (expert): arrived at last-seen with no contact — scan
+      // the likely corners around it instead of staring at one point.
+      if (state.difficulty === 'expert' && fol.arrived) desiredAngle += Math.sin(state.time * 1.7) * 0.3;
       if (state.memoryTimer <= 0) { state.mode = 'patrol'; invalidatePath(state); }
     } else if (state.mode === 'peek' && state.peekSpot) {
       state.peekTimer -= dt;
@@ -796,13 +881,23 @@
       if (state.peekPhase === 'approach') {
         var folP = followPath(state, bot, spot.hidden, 12, 'peek-hidden');
         move = folP.arrived ? {x: 0, y: 0} : folP.dir;
-        desiredAngle = spot.faceAngle;
+        // Expert pre-aim at the corner near last-seen while approaching.
+        desiredAngle = (state.difficulty === 'expert' && state.preAimPoint)
+          ? angleTo(bot.x, bot.y, state.preAimPoint.x, state.preAimPoint.y) : spot.faceAngle;
         if (folP.arrived || state.peekTimer <= 0) {
           if (folP.arrived) {
             state.peekPhase = 'pause';
-            state.peekTimer = (state.difficulty === 'expert' && state.fakePeek)
-              ? 0.05 + state.rng() * 0.15
-              : 0.25 + state.rng() * 0.55;
+            if (state.difficulty === 'expert' && (state.fakePeek || state.peekKind === 'swing')) {
+              state.peekTimer = 0.05 + state.rng() * 0.15;
+            } else if (state.difficulty === 'expert') {
+              // Alternating pause buckets: never the same peek timing twice.
+              var pb = state.rng() < 0.5 ? 'short' : 'long';
+              if (pb === state.lastPauseBucket) pb = pb === 'short' ? 'long' : 'short';
+              state.lastPauseBucket = pb;
+              state.peekTimer = pb === 'short' ? 0.08 + state.rng() * 0.17 : 0.4 + state.rng() * 0.4;
+            } else {
+              state.peekTimer = 0.25 + state.rng() * 0.55;
+            }
           } else {
             endPeek(state);
             chooseDifferentWaypoint(state, bot);
@@ -811,7 +906,8 @@
         }
       } else if (state.peekPhase === 'pause') {
         move = {x: 0, y: 0};
-        desiredAngle = spot.faceAngle;
+        desiredAngle = (state.difficulty === 'expert' && state.preAimPoint)
+          ? angleTo(bot.x, bot.y, state.preAimPoint.x, state.preAimPoint.y) : spot.faceAngle;
         if (state.peekTimer <= 0) { state.peekPhase = 'out'; state.peekTimer = 1.2; }
       } else if (state.peekPhase === 'out') {
         // hidden->exposed was validated circle-clear at pick time: go direct.
@@ -820,10 +916,18 @@
           // 0.15–0.65s before ducking back (if the player shows, the
           // engage branch pre-empts this on the next frame anyway).
           state.peekPhase = 'hold';
-          // Fake peeks barely expose: a decoy glimpse, then duck back.
-          state.peekTimer = (state.difficulty === 'expert' && state.fakePeek)
-            ? 0.03 + state.rng() * 0.12
-            : 0.12 + state.rng() * 0.35;
+          if (state.difficulty === 'expert' && state.fakePeek) {
+            // Fake peeks barely expose: a decoy glimpse, then duck back.
+            state.peekTimer = 0.03 + state.rng() * 0.12;
+          } else if (state.difficulty === 'expert') {
+            // Alternating hold buckets: vary exposure length, never repeat.
+            var hb = state.rng() < 0.5 ? 'short' : 'long';
+            if (hb === state.lastHoldBucket) hb = hb === 'short' ? 'long' : 'short';
+            state.lastHoldBucket = hb;
+            state.peekTimer = hb === 'short' ? 0.05 + state.rng() * 0.1 : 0.25 + state.rng() * 0.2;
+          } else {
+            state.peekTimer = 0.12 + state.rng() * 0.35;
+          }
           move = {x: 0, y: 0};
         } else if (state.peekTimer <= 0) {
           state.peekPhase = 'in';
