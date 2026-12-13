@@ -1,6 +1,8 @@
 /* =========================================================================
  * PEEK-102 (goose) — js/arena.js
- * Symmetric duel arena: walls/crates, two peek corners, one open lane.
+ * Symmetric duel arenas: walls/crates, two peek corners, a lane that
+ * opens only after moving. PEEK-133 adds a second layout selectable on
+ * the title screen; the frozen contract keeps working unchanged.
  *
  * Frozen contract (docs/packets/00-BOARD-AND-INTERFACES.md):
  *   WALLS = [{x,y,w,h}...], SPAWNS = {player:{x,y}, bot:{x,y}},
@@ -9,7 +11,12 @@
  *   lineOfSight(a, b)              -> boolean (segment vs AABB, walls only)
  *   rayHitWall(a, angle, maxDist)  -> distance to first wall or Infinity
  *
- * Extras (QA/debug only, safe to ignore): W, H, draw(ctx, opts)
+ * PEEK-133 extras: setMap(name) / mapName() / maps() switch the ACTIVE
+ * layout. WALLS/SPAWNS/WAYPOINTS are refilled IN PLACE (same array/object
+ * identity), so consumers that captured references at load time keep
+ * seeing the active map. Default is and stays 'yard' (the PEEK-110 map),
+ * so nothing changes unless the player picks the other arena.
+ * QA extras: W, H, draw(ctx, opts).
  * Logical space is 960x540 (from PEEK.config when present, else frozen).
  * ========================================================================= */
 (function () {
@@ -20,62 +27,138 @@
   var W = cfg.W || 960;
   var H = cfg.H || 540;
 
-  /* Map is 180-degree rotationally symmetric about (480, 270), so both
-   * spawns are exactly fair. Two walls are attached to the top/bottom
-   * edges to form the "peek corners" (top-left, bottom-right). The
-   * lane at y ~= 270 between the spawns is NOT a straight sightline:
-   * two "shutters" (13/14) block LOS spawn-to-spawn (PEEK-110: rounds
+  /* ---- Map A: "yard" (the original PEEK-110 layout, unchanged) ----
+   * 180-degree rotationally symmetric about (480, 270), so both spawns
+   * are exactly fair. Two walls are attached to the top/bottom edges to
+   * form the "peek corners" (top-left, bottom-right). The lane at
+   * y ~= 270 between the spawns is NOT a straight sightline: two
+   * "shutters" (13/14) block LOS spawn-to-spawn (PEEK-110: rounds
    * started as instant 3.6s shootouts). The lane still opens after
    * moving — step around a shutter (via the ~40px S-gates beside the
    * centre crates) and down-lane sight returns. */
-  var WALLS = [
-    // peek corners (attached to map edges)
-    { x: 140, y:   0, w: 24,  h: 130 },  //  1 top-left corner
-    { x: 796, y: 410, w: 24,  h: 130 },  //  2 bottom-right corner (mirror of 1)
-    // centre crates, one above / one below the open lane
-    { x: 430, y: 150, w: 100, h: 70  },  //  3 top-centre crate
-    { x: 430, y: 320, w: 100, h: 70  },  //  4 bottom-centre crate (mirror of 3)
-    // mid-field crates
-    { x: 230, y: 110, w: 60,  h: 60  },  //  5
-    { x: 670, y: 370, w: 60,  h: 60  },  //  6 (mirror of 5)
-    { x: 230, y: 370, w: 60,  h: 60  },  //  7
-    { x: 670, y: 110, w: 60,  h: 60  },  //  8 (mirror of 7)
-    // side peek walls (short, off-lane; 46px gap to the nearby crates so a
-    // fighter (r=16, needs 32px) always fits through)
-    { x: 336, y: 60,  w: 24,  h: 90  },  //  9
-    { x: 600, y: 390, w: 24,  h: 90  },  // 10 (mirror of 9)
-    // spawn covers
-    { x: 60,  y: 150, w: 50,  h: 50  },  // 11
-    { x: 850, y: 340, w: 50,  h: 50  },  // 12 (mirror of 11)
-    // lane shutters (PEEK-110): block LOS spawn-to-spawn down y=270, leave
-    // ~40px S-gates against the centre crates so a fighter (r=16, needs
-    // 32px) weaves through; 40px gaps to crates keep every wall pair >32px
-    // apart, so a circle never overlaps two walls at once
-    { x: 350, y: 240, w: 40,  h: 60  },  // 13 left shutter
-    { x: 570, y: 240, w: 40,  h: 60  }   // 14 right shutter (mirror of 13)
-  ];
+  var MAPS = {
+    /* Map A: the original PEEK-110 layout, kept byte-identical. */
+    yard: {
+      WALLS: [
+        // peek corners (attached to map edges)
+        { x: 140, y:   0, w: 24,  h: 130 },  //  1 top-left corner
+        { x: 796, y: 410, w: 24,  h: 130 },  //  2 bottom-right corner (mirror of 1)
+        // centre crates, one above / one below the open lane
+        { x: 430, y: 150, w: 100, h: 70  },  //  3 top-centre crate
+        { x: 430, y: 320, w: 100, h: 70  },  //  4 bottom-centre crate (mirror of 3)
+        // mid-field crates
+        { x: 230, y: 110, w: 60,  h: 60  },  //  5
+        { x: 670, y: 370, w: 60,  h: 60  },  //  6 (mirror of 5)
+        { x: 230, y: 370, w: 60,  h: 60  },  //  7
+        { x: 670, y: 110, w: 60,  h: 60  },  //  8 (mirror of 7)
+        // side peek walls (short, off-lane; 46px gap to the nearby crates so
+        // a fighter (r=16, needs 32px) always fits through)
+        { x: 336, y: 60,  w: 24,  h: 90  },  //  9
+        { x: 600, y: 390, w: 24,  h: 90  },  // 10 (mirror of 9)
+        // spawn covers
+        { x: 60,  y: 150, w: 50,  h: 50  },  // 11
+        { x: 850, y: 340, w: 50,  h: 50  },  // 12 (mirror of 11)
+        // lane shutters (PEEK-110): block LOS spawn-to-spawn down y=270, leave
+        // ~40px S-gates against the centre crates so a fighter (r=16, needs
+        // 32px) weaves through; 40px gaps to crates keep every wall pair >32px
+        // apart, so a circle never overlaps two walls at once
+        { x: 350, y: 240, w: 40,  h: 60  },  // 13 left shutter
+        { x: 570, y: 240, w: 40,  h: 60  }   // 14 right shutter (mirror of 13)
+      ],
+      SPAWNS: {
+        player: { x: 80,  y: 270 },
+        bot:    { x: 880, y: 270 }
+      },
+      /* 13 nav waypoints (contract asks 10-14), rotationally symmetric like
+       * everything else, >= 16 logical px clear of every wall and of the map
+       * bounds. The lane chain follows the shutter weave ({135,270} over the
+       * left shutter, through the pocket, under the right one, to {825,270})
+       * and every consecutive pair has clear LOS, so a LOS-edge waypoint
+       * graph stays connected spawn-to-spawn. */
+      WAYPOINTS: [
+        { x: 135, y: 270 }, { x: 825, y: 270 },   // lane stubs at both spawns
+        { x: 330, y: 222 }, { x: 480, y: 240 },   // weave: over the left shutter,
+        { x: 480, y: 300 }, { x: 630, y: 318 },   // through the pocket, under the right
+        { x: 480, y: 270 },                       // pocket centre (self-symmetric)
+        { x: 200, y: 140 }, { x: 760, y: 400 },   // behind peek corners
+        { x: 760, y: 80 },  { x: 200, y: 460 },   // around the crates
+        { x: 480, y: 100 }, { x: 480, y: 440 }    // top / bottom cut-throughs
+      ]
+    },
+    /* Map B: "hall" (PEEK-133). Same spawn line and fairness rules, but a
+     * different personality: the peek corners swap hands (top-RIGHT and
+     * bottom-LEFT), and the lane is a single self-symmetric central block
+     * with one ~45px gate above and one below it — pass over or under,
+     * instead of yard's S-weave between two shutters. Spawn-to-spawn LOS is
+     * blocked by the central block; every wall pair is >32px apart (min 34)
+     * and every gate clears a fighter (r=16, needs 32px). */
+    hall: {
+      WALLS: [
+        { x: 796, y:   0, w: 24,  h: 130 },  //  1 peek corner top-RIGHT
+        { x: 140, y: 410, w: 24,  h: 130 },  //  2 peek corner bottom-LEFT (mirror)
+        { x: 410, y: 235, w: 140, h: 70  },  //  3 central lane block (self-symmetric;
+                                             //     rotation maps it onto itself)
+        { x: 430, y: 120, w: 60,  h: 70  },  //  4 gate pillar above the lane
+        { x: 470, y: 350, w: 60,  h: 70  },  //  5 gate pillar below (mirror of 4)
+        { x: 200, y:  60, w: 24,  h: 90  },  //  6 side peek wall top-left
+        { x: 736, y: 390, w: 24,  h: 90  },  //  7 (mirror of 6)
+        { x: 240, y: 180, w: 60,  h: 60  },  //  8
+        { x: 660, y: 300, w: 60,  h: 60  },  //  9 (mirror of 8)
+        { x: 240, y: 300, w: 60,  h: 60  },  // 10
+        { x: 660, y: 180, w: 60,  h: 60  },  // 11 (mirror of 10)
+        { x:  60, y: 340, w: 50,  h: 50  },  // 12 spawn cover (low side)
+        { x: 850, y: 150, w: 50,  h: 50  }   // 13 (mirror of 12)
+      ],
+      SPAWNS: {
+        player: { x: 80,  y: 270 },
+        bot:    { x: 880, y: 270 }
+      },
+      /* 12 nav waypoints, rotationally symmetric as a set, all >= 16px clear
+       * of walls/bounds. The lane chain runs through the OVER gate
+       * ({320,240} -> {480,210} -> {640,240}); its mirror runs through the
+       * UNDER gate ({320,300} -> {480,330} -> {640,300}), so the bot can
+       * route either side of the central block and every consecutive pair
+       * has clear LOS. */
+      WAYPOINTS: [
+        { x: 135, y: 270 }, { x: 825, y: 270 },   // lane stubs at both spawns
+        { x: 320, y: 240 }, { x: 640, y: 300 },   // over-gate chain + its mirror
+        { x: 480, y: 210 }, { x: 480, y: 330 },   // gate mouths (over / under)
+        { x: 640, y: 240 }, { x: 320, y: 300 },   // mirrored chain (under-gate)
+        { x: 180, y: 90  }, { x: 780, y: 450 },   // behind the peek corners
+        { x: 720, y: 100 }, { x: 240, y: 440 }    // crate cut-throughs
+      ]
+    }
+  };
 
+  /* Active-map state. WALLS/WAYPOINTS/SPAWNS keep a stable identity and are
+   * refilled in place by loadMap(), so anything that captured references at
+   * load time (bot, tests, harnesses) keeps working across switches. */
+  var WALLS = [];
+  var WAYPOINTS = [];
   var SPAWNS = {
     player: { x: 80,  y: 270 },
     bot:    { x: 880, y: 270 }
   };
+  var activeName = null;
 
-  /* 13 nav waypoints (contract asks 10-14), rotationally symmetric like
-   * everything else. All are >= 16 logical px clear of every wall and of
-   * the map bounds, so a fighter (radius 16) can reach each one. The lane
-   * chain follows the shutter weave ({135,270} over the left shutter,
-   * through the pocket, under the right one, to {825,270}) and every
-   * consecutive pair has clear LOS, so a LOS-edge waypoint graph stays
-   * connected spawn-to-spawn. */
-  var WAYPOINTS = [
-    { x: 135, y: 270 }, { x: 825, y: 270 },   // lane stubs at both spawns
-    { x: 330, y: 222 }, { x: 480, y: 240 },   // weave: over the left shutter,
-    { x: 480, y: 300 }, { x: 630, y: 318 },   // through the pocket, under the right
-    { x: 480, y: 270 },                       // pocket centre (self-symmetric)
-    { x: 200, y: 140 }, { x: 760, y: 400 },   // behind peek corners
-    { x: 760, y: 80 },  { x: 200, y: 460 },   // around the crates
-    { x: 480, y: 100 }, { x: 480, y: 440 }    // top / bottom cut-throughs
-  ];
+  function loadMap(name) {
+    var m = MAPS[name];
+    if (!m) return false;
+    WALLS.length = 0;
+    for (var i = 0; i < m.WALLS.length; i++) WALLS.push(m.WALLS[i]);
+    WAYPOINTS.length = 0;
+    for (var j = 0; j < m.WAYPOINTS.length; j++) WAYPOINTS.push(m.WAYPOINTS[j]);
+    SPAWNS.player.x = m.SPAWNS.player.x;
+    SPAWNS.player.y = m.SPAWNS.player.y;
+    SPAWNS.bot.x = m.SPAWNS.bot.x;
+    SPAWNS.bot.y = m.SPAWNS.bot.y;
+    activeName = name;
+    return true;
+  }
+  loadMap('yard');                       // default: the pre-PEEK-133 map
+  function setMap(name) { return loadMap(name) ? name : activeName; }
+  function mapName() { return activeName; }
+  function maps() { return Object.keys(MAPS); }
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -266,7 +349,10 @@
     collideCircle: collideCircle,
     lineOfSight: lineOfSight,
     rayHitWall: rayHitWall,
-    draw: draw
+    draw: draw,
+    setMap: setMap,
+    mapName: mapName,
+    maps: maps
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = arena;
