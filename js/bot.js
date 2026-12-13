@@ -19,12 +19,14 @@
   // switch to a different waypoint — if progress ever stalls.
 
   var DIFFICULTIES = {
-    // PEEK-113 tuning: Easy stays beatable but (with working navigation)
-    // actually engages; Normal softened a touch from PEEK-103 (playtest:
-    // B lost on Normal); Hard clearly stronger again.
-    easy:   {reaction: 0.55, aimError: 0.11,  turnRate: 2.8, burst: 0.32, strafeTime: [0.8, 1.2],  lead: 0.25, settleFloor: 0.6,  initialStrafe: 0.32},
-    normal: {reaction: 0.4,  aimError: 0.06,  turnRate: 3.6, burst: 0.4,  strafeTime: [0.65, 1.05], lead: 0.5,  settleFloor: 0.4,  initialStrafe: 0.3},
-    hard:   {reaction: 0.18, aimError: 0.025, turnRate: 5.6, burst: 0.5,  strafeTime: [0.45, 0.8],  lead: 0.55, settleFloor: 0.35, initialStrafe: 0.15}
+    // PEEK-121 rebalance (playtest: B won Easy 5-2, Normal 5-3, Hard 5-0
+    // — bot too weak and difficulty inverted). Targets vs a strong
+    // scripted player: Easy ~15% round wins, Normal ~40%, Hard ~60%.
+    // All difficulties strengthened; the gaps are widened via reaction,
+    // aim error, burst length/duty cycle, lead/settle and peek frequency.
+    easy:   {reaction: 0.26, aimError: 0.06,  turnRate: 3.2, burst: 0.36, strafeTime: [0.75, 1.15], lead: 0.05, settleFloor: 0.5,  initialStrafe: 0.1,  peekEvery: [3.0, 4.8]},
+    normal: {reaction: 0.1,  aimError: 0.025, turnRate: 4.4, burst: 0.36, strafeTime: [0.6, 0.95],  lead: 0.08, settleFloor: 0.35, initialStrafe: 0.1,  peekEvery: [3.0, 4.6]},
+    hard:   {reaction: 0.04, aimError: 0.01,  turnRate: 6.0, burst: 0.38, strafeTime: [0.45, 0.75], lead: 0.08, settleFloor: 0.3,  initialStrafe: 0.06, peekEvery: [2.6, 4.0]}
   };
 
   var MEMORY_TIME = 2.0;      // s, remembers last seen position this long
@@ -367,17 +369,27 @@
       }
     }
     cands.sort(function (a, b) { return a.score - b.score; });
-    var best = null, bestLen = Infinity;
-    var tries = Math.min(cands.length, 8);
+    var validated = [], bestLen = Infinity;
+    var tries = Math.min(cands.length, 10);
     for (var k = 0; k < tries; k++) {
       var plan = planTo(state, bot, cands[k].hidden);
-      if (plan && plan.length < bestLen) { bestLen = plan.length; best = cands[k]; }
+      if (plan) {
+        cands[k].planLength = plan.length;
+        validated.push(cands[k]);
+        if (plan.length < bestLen) bestLen = plan.length;
+      }
     }
-    if (best) {
-      best.planLength = bestLen;
-      return best;
+    if (!validated.length) return null;
+    // PEEK-121 side variation: half the time take the shortest route,
+    // otherwise pick randomly among validated spots whose routes are
+    // comparably short — the bot peeks different corners/sides instead
+    // of always the nearest one. All picks remain path-validated.
+    validated.sort(function (a, b) { return a.planLength - b.planLength; });
+    var eligible = validated.filter(function (c) { return c.planLength <= bestLen * 1.25 + 100; });
+    if (state.rng && state.rng() < 0.4 && eligible.length > 1) {
+      return eligible[Math.floor(state.rng() * eligible.length)];
     }
-    return null;
+    return validated[0];
   }
 
   function createBot(difficulty, options) {
@@ -391,9 +403,10 @@
       turnRate: p.turnRate,
       leadFactor: (p.lead !== undefined ? p.lead : LEAD_FACTOR),
       settleFloor: (p.settleFloor !== undefined ? p.settleFloor : 0.35),
+      peekEvery: p.peekEvery || [2.5, 5.0],
       rng: (options && typeof options.rng === 'function') ? options.rng : Math.random,
       mode: 'patrol',          // patrol | hunt | peek | engage | retreat
-      peekPhase: null,         // approach | pause | out | in
+      peekPhase: null,         // approach | pause | out | hold | in
       angle: null,             // smoothed aim, seeded from fighter on first use
       waypointIndex: 0,
       seen: false,             // current-frame line of sight to a live player
@@ -444,7 +457,9 @@
   }
   function startBurst(state) {
     state.engagePhase = 'fire';
-    state.engageTimer = DIFFICULTIES[state.difficulty].burst;
+    // PEEK-121: burst length varies per burst (0.8–1.25× nominal) so the
+    // bot's firing rhythm is less predictable.
+    state.engageTimer = DIFFICULTIES[state.difficulty].burst * (0.8 + state.rng() * 0.45);
     sampleAimBias(state);
   }
   function startPeek(state, bot) {
@@ -462,7 +477,8 @@
     state.mode = 'patrol';
     state.peekPhase = null;
     state.peekSpot = null;
-    state.peekCooldown = 2.5 + state.rng() * 2.5;
+    var pe = state.peekEvery || [2.5, 5.0];
+    state.peekCooldown = pe[0] + state.rng() * (pe[1] - pe[0]);
     invalidatePath(state);
   }
   // Patrol order: a greedy nearest-neighbour tour over the waypoint list
@@ -620,7 +636,12 @@
     var needsReload = ammo <= LOW_AMMO;
     if (hp > LOW_HP) state.retreatHp = LOW_HP + 1;
     if (typeof state.retreatHp !== 'number') state.retreatHp = LOW_HP + 1;
-    var lowHpRetreat = hp <= LOW_HP && hp < state.retreatHp;
+    // PEEK-121: at 32hp with current LOS, finishing the fight beats
+    // turning to flee unarmed (retreat never fires — in a 3-hit-kill
+    // duel that reliably converted lost first exchanges into scoreless
+    // deaths vs strong players). Low-HP retreat now triggers once LOS
+    // is broken (memory still active), or on ammo regardless.
+    var lowHpRetreat = hp <= LOW_HP && hp < state.retreatHp && !seen;
     if (state.mode !== 'retreat' && (lowHpRetreat || needsReload) && (seen || state.memoryTimer > 0)) {
       state.mode = 'retreat';
       state.retreatTimer = 0;
@@ -664,10 +685,10 @@
       // PEEK-113: don't stay disarmed for up to 4.5s while being chased —
       // once reloaded and back near spawn (or after 2.2s), resume play;
       // retreatHp re-arming prevents an immediate re-retreat loop.
-      var nearHome = anchor ? dist(bot.x, bot.y, anchor.x, anchor.y) < 80 : false;
+      var nearHome = anchor ? dist(bot.x, bot.y, anchor.x, anchor.y) < 110 : false;
       if ((state.retreatTimer > 1 && recovered && safe) ||
-          (state.retreatTimer > 1.6 && recovered && nearHome) ||
-          state.retreatTimer > 2.2) {
+          (state.retreatTimer > 1.1 && recovered && nearHome) ||
+          state.retreatTimer > 1.5) {
         state.retreatHp = hp;
         state.mode = 'patrol';
         invalidatePath(state);
@@ -700,7 +721,15 @@
             else move = {x: 0, y: 0};
           }
         }
-        if (state.engageTimer <= 0 && seen && state.reactionTimer <= 0) startBurst(state);
+        if (state.engageTimer <= 0 && seen && state.reactionTimer <= 0) {
+          // PEEK-121: don't open the first burst while the aim is still
+          // swinging onto a target acquired from behind (patrol facing).
+          // Keep strafing briefly until roughly aimed, then fire.
+          var aimErrNow = Math.abs(wrapAngle(angleTo(bot.x, bot.y, aimPoint.x, aimPoint.y) - state.angle));
+          var gateThresh = Math.max(0.1, Math.min(0.45, 18 / Math.max(30, dist(bot.x, bot.y, aimPoint.x, aimPoint.y))));
+          if (aimErrNow < gateThresh) startBurst(state);
+          else state.engageTimer = 0.08;
+        }
         else if (state.engageTimer <= 0) state.engageTimer = 0.08;
       } else { // 'fire'
         move = {x: 0, y: 0};
@@ -743,7 +772,7 @@
         if (folP.arrived || state.peekTimer <= 0) {
           if (folP.arrived) {
             state.peekPhase = 'pause';
-            state.peekTimer = 0.3 + state.rng() * 0.3;
+            state.peekTimer = 0.25 + state.rng() * 0.55;
           } else {
             endPeek(state);
             chooseDifferentWaypoint(state, bot);
@@ -756,7 +785,14 @@
         if (state.peekTimer <= 0) { state.peekPhase = 'out'; state.peekTimer = 1.2; }
       } else if (state.peekPhase === 'out') {
         // hidden->exposed was validated circle-clear at pick time: go direct.
-        if (dist(bot.x, bot.y, spot.exposed.x, spot.exposed.y) < 12 || state.peekTimer <= 0) {
+        if (dist(bot.x, bot.y, spot.exposed.x, spot.exposed.y) < 12) {
+          // PEEK-121 timing variation: linger exposed for a random
+          // 0.15–0.65s before ducking back (if the player shows, the
+          // engage branch pre-empts this on the next frame anyway).
+          state.peekPhase = 'hold';
+          state.peekTimer = 0.12 + state.rng() * 0.35;
+          move = {x: 0, y: 0};
+        } else if (state.peekTimer <= 0) {
           state.peekPhase = 'in';
           state.peekTimer = 1.2;
           move = {x: 0, y: 0};
@@ -764,6 +800,10 @@
           move = slideGuard(bot, norm(spot.exposed.x - bot.x, spot.exposed.y - bot.y));
         }
         desiredAngle = angleTo(bot.x, bot.y, spot.corner.x, spot.corner.y);
+      } else if (state.peekPhase === 'hold') {
+        move = {x: 0, y: 0};
+        desiredAngle = angleTo(bot.x, bot.y, spot.corner.x, spot.corner.y);
+        if (state.peekTimer <= 0) { state.peekPhase = 'in'; state.peekTimer = 1.2; }
       } else { // 'in' — duck back behind cover
         if (dist(bot.x, bot.y, spot.hidden.x, spot.hidden.y) < 12 || state.peekTimer <= 0) {
           move = {x: 0, y: 0};

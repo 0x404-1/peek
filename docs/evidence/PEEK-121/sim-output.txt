@@ -1,0 +1,21 @@
+nav easy summary: {"rounds":20,"reachedLos":20,"reachedPeek":20,"peeksOut":20,"maxFirstLosAt":24.85,"maxStuckOverall":0,"timeouts":0,"wallClips":0,"shotsWithoutLos":0,"shotsWhileMoving":0}
+nav normal summary: {"rounds":20,"reachedLos":20,"reachedPeek":20,"peeksOut":20,"maxFirstLosAt":19.58,"maxStuckOverall":0,"timeouts":0,"wallClips":0,"shotsWithoutLos":0,"shotsWhileMoving":0}
+nav hard summary: {"rounds":20,"reachedLos":20,"reachedPeek":20,"peeksOut":20,"maxFirstLosAt":23.85,"maxStuckOverall":0,"timeouts":0,"wallClips":0,"shotsWithoutLos":0,"shotsWhileMoving":0}
+vibration: easy/shutter-east-face: stuck=0s contact=0.067s flips=1 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@1.08s
+easy/shutter-nw-corner: stuck=0s contact=0s flips=2 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@0.65s
+easy/left-shutter-east-face: stuck=0s contact=0.017s flips=2 min1sProg=32.9px min1sOdo=146.7px outcome=botWins@2.22s
+normal/shutter-east-face: stuck=0s contact=0.067s flips=1 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@1.08s
+normal/shutter-nw-corner: stuck=0s contact=0s flips=2 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@0.48s
+normal/left-shutter-east-face: stuck=0s contact=0.017s flips=1 min1sProg=32.9px min1sOdo=146.7px outcome=botWins@2s
+hard/shutter-east-face: stuck=0s contact=0.067s flips=0 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@0.98s
+hard/shutter-nw-corner: stuck=0s contact=0s flips=2 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@0.47s
+hard/left-shutter-east-face: stuck=0s contact=0.017s flips=1 min1sProg=32.9px min1sOdo=146.7px outcome=botWins@1.87s
+newPlayer vs easy: bot 49 - player 31, timeouts 0, avg 9.1s, maxStuck 0s
+newPlayer vs normal: bot 59 - player 21, timeouts 0, avg 8.7s, maxStuck 0s
+newPlayer vs hard: bot 66 - player 14, timeouts 0, avg 8.4s, maxStuck 0s
+strongPlayer vs easy: bot 12 - player 68, timeouts 0, avg 7.6s, maxStuck 0s
+strongPlayer vs normal: bot 30 - player 50, timeouts 0, avg 7.6s, maxStuck 0s
+strongPlayer vs hard: bot 44 - player 36, timeouts 0, avg 7.8s, maxStuck 0s
+checks: {"navBotFindsPlayerEveryRoundAllDifficulties":true,"navMaxStuckUnder0_5AllDifficulties":true,"vibrationNoStuckOver0_5":true,"vibrationNoWallClip":true,"vibrationNoBlindFire":true,"vibrationTravelsWhenMoving":true,"vibrationBriefWallContact":true,"noTuningTimeouts":true,"noBlindFireAnywhere":true,"noMovingFireAnywhere":true,"noWallClipAnywhere":true,"allMaxStuckUnder0_5":true}
+
+ALL CHECKS PASSED
