@@ -1,0 +1,260 @@
+/* =========================================================================
+ * PEEK-102 (goose) — js/arena.js
+ * Symmetric duel arena: walls/crates, two peek corners, one open lane.
+ *
+ * Frozen contract (docs/packets/00-BOARD-AND-INTERFACES.md):
+ *   WALLS = [{x,y,w,h}...], SPAWNS = {player:{x,y}, bot:{x,y}},
+ *   WAYPOINTS = [{x,y}...],
+ *   collideCircle(p, r)            -> mutates/clamps p out of walls+bounds
+ *   lineOfSight(a, b)              -> boolean (segment vs AABB, walls only)
+ *   rayHitWall(a, angle, maxDist)  -> distance to first wall or Infinity
+ *
+ * Extras (QA/debug only, safe to ignore): W, H, draw(ctx, opts)
+ * Logical space is 960x540 (from PEEK.config when present, else frozen).
+ * ========================================================================= */
+(function () {
+  'use strict';
+
+  var root = typeof self !== 'undefined' ? self : globalThis;
+  var cfg = root.PEEK && root.PEEK.config ? root.PEEK.config : {};
+  var W = cfg.W || 960;
+  var H = cfg.H || 540;
+
+  /* Map is 180-degree rotationally symmetric about (480, 270), so both
+   * spawns are exactly fair. Two walls are attached to the top/bottom
+   * edges to form the "peek corners" (top-left, bottom-right). The
+   * horizontal lane at y ~= 270 between the two spawns is kept completely
+   * free of walls on purpose: LOS spawn-to-spawn must be clear. */
+  var WALLS = [
+    // peek corners (attached to map edges)
+    { x: 140, y:   0, w: 24,  h: 130 },  //  1 top-left corner
+    { x: 796, y: 410, w: 24,  h: 130 },  //  2 bottom-right corner (mirror of 1)
+    // centre crates, one above / one below the open lane
+    { x: 430, y: 150, w: 100, h: 70  },  //  3 top-centre crate
+    { x: 430, y: 320, w: 100, h: 70  },  //  4 bottom-centre crate (mirror of 3)
+    // mid-field crates
+    { x: 230, y: 110, w: 60,  h: 60  },  //  5
+    { x: 670, y: 370, w: 60,  h: 60  },  //  6 (mirror of 5)
+    { x: 230, y: 370, w: 60,  h: 60  },  //  7
+    { x: 670, y: 110, w: 60,  h: 60  },  //  8 (mirror of 7)
+    // side peek walls (short, off-lane; 46px gap to the nearby crates so a
+    // fighter (r=16, needs 32px) always fits through)
+    { x: 336, y: 60,  w: 24,  h: 90  },  //  9
+    { x: 600, y: 390, w: 24,  h: 90  },  // 10 (mirror of 9)
+    // spawn covers
+    { x: 60,  y: 150, w: 50,  h: 50  },  // 11
+    { x: 850, y: 340, w: 50,  h: 50  }   // 12 (mirror of 11)
+  ];
+
+  var SPAWNS = {
+    player: { x: 80,  y: 270 },
+    bot:    { x: 880, y: 270 }
+  };
+
+  /* 11 nav waypoints (contract asks 10-14). All are >= 16 logical px clear
+   * of every wall and of the map bounds, so a fighter (radius 16) can
+   * reach each one. Rotationally symmetric like everything else. */
+  var WAYPOINTS = [
+    { x: 135, y: 270 }, { x: 320, y: 270 }, { x: 480, y: 270 },
+    { x: 640, y: 270 }, { x: 825, y: 270 },   // open lane line
+    { x: 200, y: 140 }, { x: 760, y: 400 },   // mid-field flanks
+    { x: 760, y: 80 },  { x: 200, y: 460 },   // around the crates
+    { x: 480, y: 100 }, { x: 480, y: 440 }    // top / bottom cut-throughs
+  ];
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+  }
+
+  /* Push circle at p (mutated) out of every wall, then clamp inside the
+   * map bounds. Handles centre-inside-wall cases with a bounds-aware
+   * escape axis. All wall-to-wall gaps on this map are wider than a
+   * fighter diameter, so a circle never overlaps two walls at once and
+   * the passes always settle. Returns p for chaining. */
+  function collideCircle(p, r) {
+    if (!p) return p;
+    r = r || 0;
+    for (var pass = 0; pass < 3; pass++) {
+      for (var i = 0; i < WALLS.length; i++) {
+        var w = WALLS[i];
+        var cx = clamp(p.x, w.x, w.x + w.w);
+        var cy = clamp(p.y, w.y, w.y + w.h);
+        var dx = p.x - cx;
+        var dy = p.y - cy;
+        var d2 = dx * dx + dy * dy;
+        if (d2 > r * r) continue;          // clear of this wall
+        if (d2 > 1e-8) {                   // overlapping from outside
+          var d = Math.sqrt(d2);
+          p.x = cx + (dx / d) * r;
+          p.y = cy + (dy / d) * r;
+        } else {                           // centre inside the rect
+          /* Escaping along the shallowest axis can be impossible next to a
+           * map edge (pushed out of bounds, clamped back into the wall).
+           * Try escape candidates shallowest-first and take the first one
+           * that lands inside the playable bounds. */
+          var l = p.x - w.x;
+          var rt = w.x + w.w - p.x;
+          var t = p.y - w.y;
+          var b = w.y + w.h - p.y;
+          var cands = [
+            { pen: l,  x: w.x - r,       y: p.y },
+            { pen: rt, x: w.x + w.w + r, y: p.y },
+            { pen: t,  x: p.x,           y: w.y - r },
+            { pen: b,  x: p.x,           y: w.y + w.h + r }
+          ];
+          cands.sort(function (a, c) { return a.pen - c.pen; });
+          var placed = false;
+          for (var ci = 0; ci < cands.length; ci++) {
+            var cn = cands[ci];
+            if (cn.x >= r - 1e-9 && cn.x <= W - r + 1e-9 &&
+                cn.y >= r - 1e-9 && cn.y <= H - r + 1e-9) {
+              p.x = cn.x; p.y = cn.y; placed = true; break;
+            }
+          }
+          if (!placed) { p.x = cands[0].x; p.y = cands[0].y; }
+        }
+      }
+    }
+    p.x = clamp(p.x, r, W - r);
+    p.y = clamp(p.y, r, H - r);
+    return p;
+  }
+
+  /* Liang-Barsky: does segment (ax,ay)->(bx,by) intersect rect w? */
+  function segmentHitsRect(ax, ay, bx, by, w) {
+    var dx = bx - ax;
+    var dy = by - ay;
+    var t0 = 0, t1 = 1, ta, tb, tmp;
+    if (Math.abs(dx) < 1e-9) {
+      if (ax < w.x || ax > w.x + w.w) return false;
+    } else {
+      ta = (w.x - ax) / dx;
+      tb = (w.x + w.w - ax) / dx;
+      if (ta > tb) { tmp = ta; ta = tb; tb = tmp; }
+      t0 = Math.max(t0, ta);
+      t1 = Math.min(t1, tb);
+      if (t0 > t1) return false;
+    }
+    if (Math.abs(dy) < 1e-9) {
+      if (ay < w.y || ay > w.y + w.h) return false;
+    } else {
+      ta = (w.y - ay) / dy;
+      tb = (w.y + w.h - ay) / dy;
+      if (ta > tb) { tmp = ta; ta = tb; tb = tmp; }
+      t0 = Math.max(t0, ta);
+      t1 = Math.min(t1, tb);
+      if (t0 > t1) return false;
+    }
+    return true;
+  }
+
+  /* True when nothing blocks the straight line a->b (walls only). */
+  function lineOfSight(a, b) {
+    if (!a || !b) return false;
+    for (var i = 0; i < WALLS.length; i++) {
+      if (segmentHitsRect(a.x, a.y, b.x, b.y, WALLS[i])) return false;
+    }
+    return true;
+  }
+
+  /* Entry t of ray (px,py)+t*(dx,dy) into rect, or null when it misses.
+   * tmin==0 means the origin is already inside/on the rect. */
+  function rayRectT(px, py, dx, dy, w) {
+    var tmin = 0, tmax = Infinity, t1, t2, tmp;
+    if (Math.abs(dx) < 1e-9) {
+      if (px < w.x || px > w.x + w.w) return null;
+    } else {
+      t1 = (w.x - px) / dx;
+      t2 = (w.x + w.w - px) / dx;
+      if (t1 > t2) { tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return null;
+    }
+    if (Math.abs(dy) < 1e-9) {
+      if (py < w.y || py > w.y + w.h) return null;
+    } else {
+      t1 = (w.y - py) / dy;
+      t2 = (w.y + w.h - py) / dy;
+      if (t1 > t2) { tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return null;
+    }
+    return tmin;
+  }
+
+  /* Distance along the ray from a at `angle` to the first wall hit,
+   * or Infinity when it flies `maxDist` (default: forever) unobstructed.
+   * Returns 0 when the origin is already inside a wall. */
+  function rayHitWall(a, angle, maxDist) {
+    if (!a) return Infinity;
+    var md = (typeof maxDist === 'number' && isFinite(maxDist)) ? maxDist : Infinity;
+    var dx = Math.cos(angle);
+    var dy = Math.sin(angle);
+    var best = Infinity;
+    for (var i = 0; i < WALLS.length; i++) {
+      var t = rayRectT(a.x, a.y, dx, dy, WALLS[i]);
+      if (t !== null && t >= 0 && t < best) best = t;
+    }
+    return best <= md ? best : Infinity;
+  }
+
+  /* QA/debug renderer in logical coordinates (caller sets the transform).
+   * Fills walls, marks spawns and waypoints. The real game render lives
+   * in js/main.js; this just has to be honest for harnesses/QA. */
+  function draw(ctx, opts) {
+    if (!ctx) return;
+    var o = opts || {};
+    if (o.floor !== false) {
+      ctx.fillStyle = '#11151f';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(110,130,170,0.10)';
+      ctx.lineWidth = 1;
+      for (var gx = 60; gx < W; gx += 60) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+      }
+      for (var gy = 60; gy < H; gy += 60) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+      }
+    }
+    for (var i = 0; i < WALLS.length; i++) {
+      var w = WALLS[i];
+      ctx.fillStyle = '#2c3446';
+      ctx.fillRect(w.x, w.y, w.w, w.h);
+      ctx.strokeStyle = '#5d6b8c';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(w.x + 1, w.y + 1, w.w - 2, w.h - 2);
+    }
+    if (o.spawns !== false) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#4fc26b';
+      ctx.beginPath(); ctx.arc(SPAWNS.player.x, SPAWNS.player.y, 22, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#d2694f';
+      ctx.beginPath(); ctx.arc(SPAWNS.bot.x, SPAWNS.bot.y, 22, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (o.waypoints) {
+      ctx.fillStyle = 'rgba(130,160,220,0.55)';
+      for (var k = 0; k < WAYPOINTS.length; k++) {
+        var p = WAYPOINTS[k];
+        ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+      }
+    }
+  }
+
+  var arena = {
+    W: W,
+    H: H,
+    WALLS: WALLS,
+    SPAWNS: SPAWNS,
+    WAYPOINTS: WAYPOINTS,
+    collideCircle: collideCircle,
+    lineOfSight: lineOfSight,
+    rayHitWall: rayHitWall,
+    draw: draw
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = arena;
+  root.PEEK = root.PEEK || {};
+  root.PEEK.arena = arena;
+})();
