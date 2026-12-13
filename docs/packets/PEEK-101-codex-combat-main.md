@@ -1,0 +1,4 @@
+# PEEK-101 — Codex: combat engine + main
+Read `00-BOARD-AND-INTERFACES.md` first. Own only `js/config.js`, `js/combat.js`, `js/main.js`.
+Build: config constants; fighter create/update with movement, wall collision via arena contract, firing, magazine/reload, recoil cone exactly as contracted; bullets with wall stop, fighter hit (radius), damage/death events; main game state (title/countdown/play/roundEnd/matchEnd/paused), first to 5, 60s timer, spawns reset each round, render arena/fighters/bullets/recoil cone, wire input/bot/hud/audio/effects through contracts only. Stub-safe: if a module is missing, use a no-op fallback so the page still runs.
+Acceptance: page runs with only your files plus stubs; standing tap-fire accurate, moving spray spreads, stopping recovers; bullets stop at walls; a full match can complete against a dummy intent. Evidence: commit hash, test output, screenshot.
