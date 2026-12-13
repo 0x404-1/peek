@@ -1,11 +1,33 @@
 (function (P) {
   const c = P.config;
+  // main creates a fresh player then bot for every single-opponent round.
+  let opponent;
+  function onTarget(f) {
+    if (!opponent?.alive || !P.arena?.lineOfSight?.(f, opponent)) return false;
+    const x = opponent.x - f.x, y = opponent.y - f.y;
+    const dx = Math.cos(f.angle), dy = Math.sin(f.angle);
+    const along = x * dx + y * dy;
+    const across = x * dy - y * dx;
+    if (along <= 0 || Math.abs(across) > c.radius) return false;
+    // An off-centre aim ray can clip a corner even with clear centre LOS.
+    const entry = Math.max(0, along - Math.sqrt(c.radius ** 2 - across ** 2));
+    return P.arena.rayHitWall(f, f.angle, entry) > entry;
+  }
+
+  function syncCapacity(f) {
+    f.autoFire = f.team === 'player' && !!P.input?.autoFire;
+    f.capacity = c.capacity(f.weapon, f.autoFire);
+    f.ammo = Math.min(f.ammo, f.capacity);
+  }
+
   function equip(f, weapon) {
     if (!Object.hasOwn(c.weapons, weapon) || weapon === f.weapon) return;
     if (f.weapon) f.magazines[f.weapon] = f.ammo;
     const w = c.weapons[weapon];
     f.weapon = weapon;
     f.ammo = f.magazines[weapon] ?? w.mag;
+    syncCapacity(f);
+    f.burstCount = 0;
     f.reloading = 0;
     f.spread = w.base;
     f.sequence = f.rest = f.motionSpread = 0;
@@ -13,8 +35,9 @@
 
   function createFighter({x, y}, team, weapon = 'rifle') {
     const f = {x, y, team, vx: 0, vy: 0, angle: team === 'bot' ? Math.PI : 0,
-      alive: true, hp: c.hp, magazines: {}, cooldown: 0};
+      alive: true, hp: c.hp, magazines: {}, cooldown: 0, burstPause: 0};
     equip(f, Object.hasOwn(c.weapons, weapon) ? weapon : 'rifle');
+    opponent = team === 'bot' ? f : undefined;
     return f;
   }
 
@@ -24,7 +47,7 @@
 
   function updateFighter(f, intent, dt, bullets, events) {
     if (!f.alive) return;
-    const {move = {x: 0, y: 0}, aimAngle = f.angle, firing, reload} = intent || {};
+    const {move = {x: 0, y: 0}, aimAngle = f.angle, reload} = intent || {};
     if (intent?.weapon) equip(f, intent.weapon);
     const w = c.weapons[f.weapon];
     const speed = f.team === 'player' ? c.playerSpeed : c.botSpeed;
@@ -35,6 +58,10 @@
     f.y += f.vy * dt;
     P.arena?.collideCircle?.(f, c.radius);
 
+    syncCapacity(f);
+    const firing = f.autoFire ? onTarget(f) : intent?.firing;
+    f.burstPause = Math.max(0, f.burstPause - dt);
+    if (f.burstPause < 1e-9) f.burstPause = 0;
     const moving = f.vx !== 0 || f.vy !== 0;
     // Preserve fractional frame time between consecutive shots.
     f.cooldown = f.cooldown > 0 ? f.cooldown - dt : 0;
@@ -42,14 +69,15 @@
       f.reloading -= dt;
       if (f.reloading <= 1e-9) {
         f.reloading = 0;
-        f.ammo = w.mag;
+        f.ammo = f.capacity;
       }
     }
-    if (!f.reloading && (reload || !f.ammo) && f.ammo < w.mag) {
+    if (!f.reloading && (reload || !f.ammo) && f.ammo < f.capacity) {
       f.reloading = w.reloadTime;
       emit(events, 'reload', f);
     }
-    if (!firing || f.reloading) {
+    if (!firing || f.reloading || f.burstPause) {
+      f.burstCount = 0;
       f.rest += dt;
       f.motionSpread = Math.max(0, f.motionSpread - dt * (moving ? .35 : .6));
       f.spread = Math.max(w.base, f.spread - dt * (moving ? .35 : .6));
@@ -73,6 +101,10 @@
     }
     f.ammo--;
     f.cooldown += w.fireInterval;
+    if (f.weapon === 'rifle' && ++f.burstCount === c.rifleBurst.limit) {
+      f.burstCount = 0;
+      f.burstPause = c.rifleBurst.pause;
+    }
     if (moving) f.motionSpread = Math.min(w.cap - w.base, f.motionSpread + .02);
     f.spread = Math.min(w.cap, f.spread + w.kick + (moving ? .02 : 0));
     emit(events, 'shot', f);

@@ -19,6 +19,11 @@ window.PEEK = window.PEEK || {};
   // Retain the board's legacy scalar fields. Live timings come from weapons.
   P.config = Object.freeze({
     weapons,
+    rifleBurst: Object.freeze({limit: 10, pause: .6}),
+    capacity(weapon, autoFire) {
+      const mag = weapons[weapon].mag;
+      return autoFire && weapon !== 'bazooka' ? Math.round(mag * 2 / 3) : mag;
+    },
     W: 960, H: 540, playerSpeed: 210, botSpeed: 200, radius: 16,
     hp: 100, damage: 34, mag: 30, reloadTime: 1.4, fireInterval: 0.13,
     bulletSpeed: 720, roundTime: 45, winRounds: 5  // PEEK-141: 60 -> 45 (B's call)

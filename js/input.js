@@ -832,7 +832,11 @@
 
   /* ------------------------------- export ------------------------------- */
 
+  // Session preference survives menu resets, rematches and device changes.
+  var autoFire = false;
   var api = {
+    get autoFire() { return autoFire; },
+    toggleAutoFire: function () { autoFire = !autoFire; return autoFire; },
     init: init,
     attach: init,          // alias
     detach: detach,
