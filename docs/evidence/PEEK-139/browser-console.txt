@@ -1,0 +1,26 @@
+# PEEK-139 phone console trace — real TouchEvents through the real DOM path
+# Page: follow-demo.html (real css/style.css layout — grid-centred 16:9
+# canvas, same markup as index.html — plus real js/input.js + js/hud.js).
+# Left thumb on the move stick, right thumb on the aim stick; facing
+# (intent.aimAngle) logged at each step. Command:
+#   google-chrome --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage \
+#     --run-all-compositor-stages-before-draw --window-size=844,390 \
+#     --virtual-time-budget=7200 --enable-logging=stderr --v=0 \
+#     --screenshot=facing-follow.png file://.../follow-demo.html
+#
+[trace] FOLLOW-WEST left-only: facing-eased-to-move-direction facing=180.0deg fire=off move=(-1.000,0.000) L[held 56px] R[idle]
+[trace] FOLLOW-SE diagonal included: diagonal facing=45.0deg fire=off move=(0.707,0.707) L[held 56px] R[idle]
+[trace] RIGHT-STICK-OVERRIDE one frame after flick: instant-aim+fire facing=0.0deg fire=ON move=(0.707,0.707) L[held 56px] R[held 40px]
+[trace] RIGHT-RELEASED fire stops, follow resumes: resume facing=45.0deg fire=off move=(0.707,0.707) L[held 56px] R[idle]
+[trace] SWEEP 0deg thumb -> facing 0.0deg fire=off move=1.000,0.000
+[trace] SWEEP 45deg thumb -> facing 45.0deg fire=off move=0.707,0.707
+[trace] SWEEP 90deg thumb -> facing 90.0deg fire=off move=0.000,1.000
+[trace] SWEEP 135deg thumb -> facing 135.0deg fire=off move=-0.707,0.707
+[trace] SWEEP 180deg thumb -> facing 180.0deg fire=off move=-1.000,0.000
+[trace] SWEEP 225deg thumb -> facing -135.0deg fire=off move=-0.707,-0.707
+[trace] SWEEP 270deg thumb -> facing -90.0deg fire=off move=0.000,-1.000
+[trace] SWEEP 315deg thumb -> facing -45.0deg fire=off move=0.707,-0.707
+[trace] LEFT-RELEASED facing holds last move direction: hold facing=-45.0deg fire=off move=(0.000,0.000) L[idle] R[idle]
+[trace] FINAL POSE: moving-west-firing-east facing=0.0deg fire=ON move=(-1.000,0.000) L[held 56px] R[held 40px]
+[trace] DONE facing follow verified: left-only steers facing, right stick overrides instantly, fire while moving, release resumes/holds
+[trace] FRAME-BAKED final frame to <img> for screenshot

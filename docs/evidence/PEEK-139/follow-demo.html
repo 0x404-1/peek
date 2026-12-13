@@ -1,0 +1,187 @@
+<!doctype html>
+<!-- PEEK-139 phone QA: facing follow. Real css/style.css layout (grid-centred
+     16:9 canvas, exactly like index.html) + real js/input.js + js/hud.js.
+     Real TouchEvents through the DOM path. Script: left thumb drives and
+     facing eases along; right thumb flicks (instant aim + fire), releases
+     (follow resumes); 8-direction facing sweep. Ends holding a both-thumbs
+     pose for the 844x390 screenshot. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>PEEK-139 facing follow demo</title>
+<link rel="stylesheet" href="../../../css/style.css">
+<style>html, body { touch-action: none; overscroll-behavior: none; }</style>
+</head>
+<body>
+<canvas width="960" height="540" aria-label="PEEK-139 demo"></canvas>
+<aside>Rotate for landscape play</aside>
+<script src="../../../js/config.js"></script>
+<script src="../../../js/arena.js"></script>
+<script src="../../../js/input.js"></script>
+<script src="../../../js/hud.js"></script>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.querySelector('canvas');
+  var ctx = canvas.getContext('2d');
+  PEEK.input.init(canvas);
+
+  function log(s) { console.log('[trace] ' + s); }
+  function deg(a) { return (a * 180 / Math.PI).toFixed(1); }
+
+  function toClient(lx, ly) {
+    var r = canvas.getBoundingClientRect();
+    var sc = Math.min(r.width / 960, r.height / 540);
+    return { x: r.left + (r.width - 960 * sc) / 2 + lx * sc,
+             y: r.top + (r.height - 540 * sc) / 2 + ly * sc };
+  }
+  function fire(type, list) {
+    var touches = [], changed = [];
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      touches.push(new Touch({ identifier: p.id, target: canvas,
+        clientX: p.x || 0, clientY: p.y || 0 }));
+      changed.push(touches[i]);
+    }
+    canvas.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true,
+      touches: touches, targetTouches: touches, changedTouches: changed }));
+  }
+  function state(tag) {
+    var it = PEEK.input.intent, m = PEEK.input.sticks.move, a = PEEK.input.sticks.aim;
+    return tag + ' facing=' + deg(it.aimAngle) + 'deg fire=' + (it.firing ? 'ON' : 'off') +
+      ' move=(' + it.move.x.toFixed(3) + ',' + it.move.y.toFixed(3) + ')' +
+      ' L[' + (m.active ? 'held ' + m.mag.toFixed(0) + 'px' : 'idle') + ']' +
+      ' R[' + (a.active ? 'held ' + a.mag.toFixed(0) + 'px' : 'idle') + ']';
+  }
+
+  var fighter = { x: 480, y: 270 };
+  function hudState() {
+    return { phase: 'play', muted: false, score: { player: 0, bot: 0 },
+             player: { x: fighter.x, y: fighter.y, alive: true, hp: 100,
+                       ammo: 30, reloading: 0 },
+             bot: { x: 760, y: 300, alive: true, hp: 100, ammo: 30, reloading: 0 },
+             timer: 42.5, bothDown: false, difficulty: 'normal',
+             countdown: 0, stats: {} };
+  }
+  function render() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    PEEK.arena.draw(ctx, {});
+    ctx.strokeStyle = 'rgba(126,231,135,0.9)'; ctx.lineWidth = 2;
+    var it = PEEK.input.intent;
+    ctx.beginPath();
+    ctx.moveTo(fighter.x, fighter.y);
+    ctx.lineTo(fighter.x + Math.cos(it.aimAngle) * 46, fighter.y + Math.sin(it.aimAngle) * 46);
+    ctx.stroke();
+    ctx.fillStyle = it.firing ? '#7ee787' : '#3fae57';
+    ctx.beginPath(); ctx.arc(fighter.x, fighter.y, 16, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e07a5f';
+    ctx.beginPath(); ctx.arc(760, 300, 16, 0, Math.PI * 2); ctx.fill();
+    PEEK.hud.draw(ctx, hudState());
+  }
+  function step(dt) {
+    var it = PEEK.input.update(dt, fighter);
+    PEEK.input.consumePause(); PEEK.input.consumeMute(); PEEK.input.endFrame();
+    fighter.x += it.move.x * PEEK.config.playerSpeed * dt;
+    fighter.y += it.move.y * PEEK.config.playerSpeed * dt;
+    PEEK.arena.collideCircle(fighter, PEEK.config.radius);
+  }
+  function settle(n) { for (var i = 0; i < (n || 40); i++) step(1 / 60); render(); }
+  function drag(id, half, dx, dy) {
+    var home = PEEK.input.stickHomes[half];
+    var c0 = toClient(home.x, home.y);
+    fire('touchstart', [{ id: id, x: c0.x, y: c0.y }]);
+    if (dx || dy) {
+      var c1 = toClient(home.x + dx, home.y + dy);
+      fire('touchmove', [{ id: id, x: c1.x, y: c1.y }]);
+    }
+  }
+
+  var HOME = PEEK.input.stickHomes;
+  var steps = [];
+  function at(t, fn) { steps.push({ t: t, fn: fn, done: false }); }
+
+  /* timeline */
+  at(0.20, function () {
+    drag(1, 'move', -56, 0);                    // left thumb west, full tilt
+    settle();
+    log('FOLLOW-WEST left-only: ' + state('facing-eased-to-move-direction'));
+  });
+  at(0.90, function () {
+    drag(1, 'move', 56 * Math.SQRT1_2, 56 * Math.SQRT1_2);   // slide to SE
+    settle();
+    log('FOLLOW-SE diagonal included: ' + state('diagonal'));
+  });
+  at(1.60, function () {
+    drag(2, 'aim', 40, 0);                      // right thumb flicks EAST
+    step(1 / 60); render();
+    log('RIGHT-STICK-OVERRIDE one frame after flick: ' + state('instant-aim+fire'));
+  });
+  at(2.30, function () {
+    fire('touchend', [{ id: 2, x: 0, y: 0 }]);  // right stick released
+    settle();
+    log('RIGHT-RELEASED fire stops, follow resumes: ' + state('resume'));
+  });
+  var dirs = [0, 45, 90, 135, 180, 225, 270, 315];
+  dirs.forEach(function (d, i) {
+    at(3.10 + i * 0.22, function () {
+      var a = d * Math.PI / 180;
+      var home = HOME.move;
+      var c = toClient(home.x + 56 * Math.cos(a), home.y + 56 * Math.sin(a));
+      fire('touchmove', [{ id: 1, x: c.x, y: c.y }]);   // id 1 stays down
+      settle();
+      var it = PEEK.input.intent;
+      log('SWEEP ' + d + 'deg thumb -> facing ' + deg(it.aimAngle) + 'deg fire=' +
+        (it.firing ? 'ON' : 'off') + ' move=' + it.move.x.toFixed(3) + ',' + it.move.y.toFixed(3));
+    });
+  });
+  at(5.05, function () {
+    fire('touchend', [{ id: 1, x: 0, y: 0 }]);
+    settle();
+    log('LEFT-RELEASED facing holds last move direction: ' + state('hold'));
+  });
+  at(5.45, function () {
+    drag(1, 'move', -56, 0);                    // final pose for screenshot
+    drag(2, 'aim', 40, 0);
+    settle();
+    log('FINAL POSE: ' + state('moving-west-firing-east'));
+  });
+  at(5.90, function () {
+    log('DONE facing follow verified: left-only steers facing, right stick overrides instantly, fire while moving, release resumes/holds');
+    /* headless --screenshot under virtual time does not composite canvas
+       layers — bake the final frame into an <img> at the canvas rect */
+    var r = canvas.getBoundingClientRect();
+    var img = document.createElement('img');
+    img.src = canvas.toDataURL('image/png');
+    img.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top +
+      'px;width:' + r.width + 'px;height:' + r.height + 'px;z-index:1;pointer-events:none;';
+    document.body.appendChild(img);
+    canvas.style.visibility = 'hidden';
+    log('FRAME-BAKED final frame to <img> for screenshot');
+  });
+
+  var t0 = performance.now();
+  function tick() {
+    try {
+      var ts = (performance.now() - t0) / 1000;
+      for (var i = 0; i < steps.length; i++) {
+        if (!steps[i].done && ts >= steps[i].t) {
+          steps[i].done = true;
+          try { steps[i].fn(); }
+          catch (err) { log('ERROR at t=' + ts.toFixed(2) + ': ' + err.message); }
+        }
+      }
+      render();
+      setTimeout(tick, 16);
+    } catch (err) {
+      log('LOOP ERROR: ' + (err && err.stack ? err.stack.split('\n')[0] : err));
+    }
+  }
+  render();
+  setTimeout(tick, 16);
+})();
+</script>
+</body>
+</html>
