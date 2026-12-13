@@ -1,0 +1,281 @@
+{
+  "hiddenPatrol": {
+    "seed": 101,
+    "duration": 45,
+    "modes": {
+      "patrol": 3.25,
+      "peek": 1.12,
+      "engage": 1.02,
+      "hunt": 0.05
+    },
+    "peekPhases": {
+      "approach": 0.05,
+      "pause": 0.53,
+      "out": 0.28,
+      "in": 0.25
+    },
+    "shotsFiredWhileMoving": 0,
+    "shotsWithoutLoS": 0,
+    "firingIntentFrames": 26,
+    "maxStuckTime": 0,
+    "botFiredStationaryShots": 4,
+    "outcome": "botWins",
+    "endTime": 5.43,
+    "botHp": 100,
+    "playerHp": 0,
+    "firstShotTime": 4.783333333333322,
+    "peekCycles": 1,
+    "peekOutReached": 1
+  },
+  "reactionAndTurn": {
+    "maxTurnRateRadPerSec": 4.2,
+    "timeToFaceTargetBehind": 0.55,
+    "firstFiringIntentAt": 0.42,
+    "expectedReactionDelay": 0.38
+  },
+  "duelsNormal": [
+    {
+      "seed": 1,
+      "duration": 60,
+      "modes": {
+        "patrol": 3.97,
+        "peek": 1.07,
+        "engage": 1.92,
+        "hunt": 1.08,
+        "retreat": 3.5
+      },
+      "peekPhases": {
+        "approach": 0.05,
+        "pause": 0.48,
+        "out": 0.28,
+        "in": 0.25
+      },
+      "shotsFiredWhileMoving": 0,
+      "shotsWithoutLoS": 0,
+      "firingIntentFrames": 48,
+      "maxStuckTime": 0,
+      "botFiredStationaryShots": 7,
+      "outcome": "botWins",
+      "endTime": 11.53,
+      "botHp": 32,
+      "playerHp": 0,
+      "firstShotTime": 5.33333333333332,
+      "peekCycles": 1,
+      "peekOutReached": 1
+    },
+    {
+      "seed": 2,
+      "duration": 60,
+      "modes": {
+        "patrol": 3.87,
+        "peek": 2.1,
+        "engage": 3.73,
+        "hunt": 1.82,
+        "retreat": 3.5
+      },
+      "peekPhases": {
+        "approach": 0.07,
+        "pause": 0.95,
+        "out": 0.58,
+        "in": 0.5
+      },
+      "shotsFiredWhileMoving": 0,
+      "shotsWithoutLoS": 0,
+      "firingIntentFrames": 80,
+      "maxStuckTime": 0,
+      "botFiredStationaryShots": 12,
+      "outcome": "botWins",
+      "endTime": 15.02,
+      "botHp": 32,
+      "playerHp": 0,
+      "firstShotTime": 4.799999999999988,
+      "peekCycles": 2,
+      "peekOutReached": 2
+    },
+    {
+      "seed": 3,
+      "duration": 60,
+      "modes": {
+        "patrol": 4.23,
+        "peek": 1.35,
+        "engage": 0.93,
+        "retreat": 3.23,
+        "hunt": 0.5
+      },
+      "peekPhases": {
+        "approach": 0.27,
+        "pause": 0.55,
+        "out": 0.28,
+        "in": 0.25
+      },
+      "shotsFiredWhileMoving": 0,
+      "shotsWithoutLoS": 0,
+      "firingIntentFrames": 26,
+      "maxStuckTime": 0,
+      "botFiredStationaryShots": 4,
+      "outcome": "playerWins",
+      "endTime": 10.25,
+      "botHp": 0,
+      "playerHp": 66,
+      "firstShotTime": 5.33333333333332,
+      "peekCycles": 2,
+      "peekOutReached": 1
+    },
+    {
+      "seed": 4,
+      "duration": 60,
+      "modes": {
+        "patrol": 3.22,
+        "peek": 0.9,
+        "engage": 1.98,
+        "hunt": 1.12,
+        "retreat": 0.17
+      },
+      "peekPhases": {
+        "approach": 0.05,
+        "pause": 0.32,
+        "out": 0.28,
+        "in": 0.25
+      },
+      "shotsFiredWhileMoving": 0,
+      "shotsWithoutLoS": 0,
+      "firingIntentFrames": 33,
+      "maxStuckTime": 0,
+      "botFiredStationaryShots": 5,
+      "outcome": "playerWins",
+      "endTime": 7.38,
+      "botHp": 0,
+      "playerHp": 66,
+      "firstShotTime": 4.533333333333323,
+      "peekCycles": 1,
+      "peekOutReached": 1
+    },
+    {
+      "seed": 5,
+      "duration": 60,
+      "modes": {
+        "patrol": 3.55,
+        "peek": 0.98,
+        "engage": 1.8,
+        "hunt": 0.78,
+        "retreat": 0.17
+      },
+      "peekPhases": {
+        "approach": 0.05,
+        "pause": 0.4,
+        "out": 0.28,
+        "in": 0.25
+      },
+      "shotsFiredWhileMoving": 0,
+      "shotsWithoutLoS": 0,
+      "firingIntentFrames": 26,
+      "maxStuckTime": 0,
+      "botFiredStationaryShots": 4,
+      "outcome": "playerWins",
+      "endTime": 7.28,
+      "botHp": 0,
+      "playerHp": 66,
+      "firstShotTime": 4.933333333333321,
+      "peekCycles": 1,
+      "peekOutReached": 1
+    },
+    {
+      "seed": 6,
+      "duration": 60,
+      "modes": {
+        "patrol": 3.33,
+        "peek": 0.9,
+        "engage": 0.75,
+        "retreat": 0.15
+      },
+      "peekPhases": {
+        "approach": 0.05,
+        "pause": 0.32,
+        "out": 0.28,
+        "in": 0.25
+      },
+      "shotsFiredWhileMoving": 0,
+      "shotsWithoutLoS": 0,
+      "firingIntentFrames": 19,
+      "maxStuckTime": 0,
+      "botFiredStationaryShots": 3,
+      "outcome": "playerWins",
+      "endTime": 5.13,
+      "botHp": 0,
+      "playerHp": 32,
+      "firstShotTime": 4.649999999999989,
+      "peekCycles": 1,
+      "peekOutReached": 1
+    },
+    {
+      "seed": 7,
+      "duration": 60,
+      "modes": {
+        "patrol": 3.33,
+        "peek": 0.9,
+        "engage": 0.83,
+        "hunt": 0.05
+      },
+      "peekPhases": {
+        "approach": 0.05,
+        "pause": 0.32,
+        "out": 0.28,
+        "in": 0.25
+      },
+      "shotsFiredWhileMoving": 0,
+      "shotsWithoutLoS": 0,
+      "firingIntentFrames": 25,
+      "maxStuckTime": 0,
+      "botFiredStationaryShots": 4,
+      "outcome": "botWins",
+      "endTime": 5.12,
+      "botHp": 100,
+      "playerHp": 0,
+      "firstShotTime": 4.699999999999989,
+      "peekCycles": 1,
+      "peekOutReached": 1
+    },
+    {
+      "seed": 8,
+      "duration": 60,
+      "modes": {
+        "patrol": 5.02,
+        "peek": 2.08,
+        "engage": 1.68,
+        "hunt": 0.1,
+        "retreat": 3.5
+      },
+      "peekPhases": {
+        "approach": 0.12,
+        "pause": 0.93,
+        "out": 0.53,
+        "in": 0.5
+      },
+      "shotsFiredWhileMoving": 0,
+      "shotsWithoutLoS": 0,
+      "firingIntentFrames": 34,
+      "maxStuckTime": 0,
+      "botFiredStationaryShots": 5,
+      "outcome": "botWins",
+      "endTime": 12.38,
+      "botHp": 32,
+      "playerHp": 0,
+      "firstShotTime": 4.716666666666655,
+      "peekCycles": 2,
+      "peekOutReached": 2
+    }
+  ],
+  "checks": {
+    "hiddenBotNeverFiredWithoutLoS": true,
+    "hiddenBotNeverFiredWhileMoving": true,
+    "hiddenMaxStuckUnder2s": true,
+    "hiddenPeeked": true,
+    "noInstant180": true,
+    "reactionDelayRespected": true,
+    "duelsNoWallhackShots": true,
+    "duelsNoMovingShots": true,
+    "duelsNoStuckOver2s": true,
+    "duelsBeatableOnNormal": true
+  },
+  "allChecksPassed": true
+}
