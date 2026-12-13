@@ -1,0 +1,19 @@
+48 kHz mono    Peak     100ms RMS   1s RMS
+pistol         0.17422  0.02059     0.00651
+rifle          0.18851  0.02692     0.00852
+smg            0.12687  0.01672     0.00529
+shotgun        0.17259  0.03696     0.01174
+sniper         0.24492  0.03061     0.01165
+bazooka        0.12601  0.02976     0.01513
+rocketBoom     0.21969  0.03092     0.01690
+emptyClick     0.10844  0.01268     0.00401
+shot           0.18956  0.02906     0.00919
+hit            0.12438  0.02064     0.00653
+Distinct 10ms energy profiles: 10
+overlap peak 0.382708
+rapid retriggers peak 0.470737
+muted peak 0.000000
+unmute click peak 0.091281
+tail after unmute peak 0.000000
+entire render peak 0.470737
+PASS

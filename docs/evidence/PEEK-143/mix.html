@@ -1,0 +1,92 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-143 synth comparison</title>
+<pre>Rendering…</pre>
+<script>
+const report = document.querySelector('pre');
+const rate = 48000;
+const offline = new OfflineAudioContext(1, 15 * rate, rate);
+let time = 0;
+const NativeAudio = window.AudioContext;
+window.AudioContext = class {
+  get currentTime(){return time;}
+  state = 'running';
+  sampleRate = rate;
+  destination = offline.destination;
+  createGain(){return offline.createGain();}
+  createOscillator(){return offline.createOscillator();}
+  createBuffer(...args){return offline.createBuffer(...args);}
+  createBufferSource(){return offline.createBufferSource();}
+};
+window.PEEK={};
+</script>
+<script src="../../../js/audio.js"></script>
+<script>
+window.AudioContext = NativeAudio;
+const cues=['pistol','rifle','smg','shotgun','sniper','bazooka','rocketBoom','emptyClick','shot','hit'];
+async function render() {
+  const {play,toggleMute}=PEEK.audio;
+  window.dispatchEvent(new Event('pointerdown'));
+  cues.forEach((cue,i)=>{time=i;play(cue);});
+  time=10;
+  for(const name of ['shot','rocketBoom','hit','death','round']) play(name);
+  for(let i=0;i<115;i++){
+    time=11+i*.0125;
+    for(let j=0;j<cues.length;j++) play(cues[(j+i)%cues.length]);
+  }
+  time=13.5;
+  play('rocketBoom');
+  time=13.55;
+  toggleMute();
+  time=13.6;
+  cues.forEach(play);
+  time=13.72;
+  toggleMute();
+  const data=(await offline.startRendering()).getChannelData(0);
+  function measure(start,end) {
+    const samples=data.subarray(Math.round(start*rate),Math.round(end*rate));
+    let peak=0,energy=0;
+    for(const v of samples){ peak=Math.max(peak,Math.abs(v)); energy+=v*v; }
+    return {peak,rms:Math.sqrt(energy/samples.length)};
+  }
+  const lines=['48 kHz mono    Peak     100ms RMS   1s RMS'];
+  let pass=true;
+  const profiles=new Set();
+  for(const [i,name] of cues.entries()){
+    const {peak,rms}=measure(i,i+1);
+    const onset=measure(i,i+.1).rms;
+    lines.push(name.padEnd(15)+peak.toFixed(5)+'  '+onset.toFixed(5)+'     '+rms.toFixed(5));
+    pass &&= peak>.03 && peak<.4 && rms>.002 && rms<.035;
+    profiles.add(Array.from({length:100},(_,n)=>measure(i+n/100,i+(n+1)/100).rms.toFixed(3)).join(','));
+  }
+  lines.push('Distinct 10ms energy profiles: '+profiles.size);
+  pass &&= profiles.size===cues.length;
+  for(const [label,start,end,min,max] of [
+    ['overlap',10,11,.04,.9],['rapid retriggers',11,13.5,.04,.9],
+    ['muted',13.56,13.72,0,0],['unmute click',13.72,13.79,.03,.2],
+    ['tail after unmute',13.79,15,0,0],['entire render',0,15,.1,.9]
+  ]) {
+    const {peak}=measure(start,end);
+    lines.push(label+' peak '+peak.toFixed(6));
+    pass &&= peak>=min && peak<=max;
+  }
+  report.textContent=lines.join('\n')+'\n'+(pass?'PASS':'FAIL');
+  // Optional A/B playback from the rendered buffer, with no asset files.
+  let output;
+  for(const [i,name] of cues.entries()){
+    const button=document.createElement('button');
+    button.textContent=name;
+    button.onclick=()=>{
+      output ||= new NativeAudio();
+      output.resume();
+      const source=output.createBufferSource();
+      source.buffer=offline.createBuffer(1,rate,rate);
+      source.buffer.copyToChannel(data.subarray(i*rate,(i+1)*rate),0);
+      source.connect(output.destination);
+      source.start();
+    };
+    document.body.append(button);
+  }
+}
+render().catch(e=>report.textContent=e.stack);
+</script>
