@@ -39,4 +39,14 @@ to be discovered under Node 20 by the workflow:
 
 ## First CI run
 
-Filled in after the workflow's first run; see `first-run.txt`.
+**Success** — run [49063072922](https://github.com/0x404-1/peek/actions/runs/49063072922),
+PR #8, head `80b67b3fcaef404b12745c920748c932b11be121`:
+
+- Event: `pull_request` (base `main`), job `node --test` success in 8s.
+- Node **v20.20.2** on `ubuntu-latest`.
+- `node --test`: **38 tests, 38 pass, 0 fail**.
+- Full metadata, log excerpt and the action-runtime Node 20 deprecation note:
+  `first-run.txt`.
+
+The first run's head was the workflow commit; pushing this evidence adds one
+more `pull_request` run on the same PR.
