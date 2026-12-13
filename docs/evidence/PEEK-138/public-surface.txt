@@ -1,0 +1,59 @@
+# PEEK-138 transcript — public surface + status
+# date: 2026-12-13T09:18:41Z
+
+$ bash scripts/tailscale-funnel.sh status
+Static dir:  /home/x/.local/share/peek/tailscale/share
+Static server: running (pid 153340) on 127.0.0.1:8100
+Local HTTP:  200
+
+# Funnel on:
+#     - https://learning-playground.tail200d32.ts.net:8443
+#     - https://learning-playground.tail200d32.ts.net
+
+https://learning-playground.tail200d32.ts.net (Funnel on)
+|-- / proxy http://127.0.0.1:8080
+
+https://learning-playground.tail200d32.ts.net:8443 (Funnel on)
+|-- / proxy http://127.0.0.1:8100
+
+Public URL:  https://learning-playground.tail200d32.ts.net:8443/
+Public HTTP: 200
+
+$ find $HOME/.local/share/peek/tailscale/share -maxdepth 2
+~/.local/share/peek/tailscale/share
+~/.local/share/peek/tailscale/share/css
+~/.local/share/peek/tailscale/share/css/style.css
+~/.local/share/peek/tailscale/share/build.txt
+~/.local/share/peek/tailscale/share/index.html
+~/.local/share/peek/tailscale/share/js
+~/.local/share/peek/tailscale/share/js/arena.js
+~/.local/share/peek/tailscale/share/js/effects.js
+~/.local/share/peek/tailscale/share/js/audio.js
+~/.local/share/peek/tailscale/share/js/bot.js
+~/.local/share/peek/tailscale/share/js/combat.js
+~/.local/share/peek/tailscale/share/js/config.js
+~/.local/share/peek/tailscale/share/js/main.js
+~/.local/share/peek/tailscale/share/js/hud.js
+~/.local/share/peek/tailscale/share/js/input.js
+
+# HTTP codes over the public link
+/                                             200
+/index.html                                   200
+/css/style.css                                200
+/js/config.js                                 200
+/js/arena.js                                  200
+/js/input.js                                  200
+/js/effects.js                                200
+/js/combat.js                                 200
+/js/bot.js                                    200
+/js/audio.js                                  200
+/js/hud.js                                    200
+/js/main.js                                   200
+/build.txt                                    200
+/.git/config                                  404
+/docs/packets/00-BOARD-AND-INTERFACES.md      404
+/tests/logic.test.js                          404
+/scripts/tailscale-funnel.sh                  404
+
+# the app HTML really is PEEK
+  <title>PEEK · First to five</title>
