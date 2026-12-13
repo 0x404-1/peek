@@ -223,8 +223,14 @@ test('legacy 960x540 fake rect: PEEK-136 grab semantics unchanged', () => {
     assert.equal(P.sticks.move.oy, HOME.move.y, 'grab at home');
     h.canvas.fire('touchmove', touchEv(2, HOME.move.x + 30, HOME.move.y));
     const it = settle();
-    assert.ok(Math.abs(Math.hypot(it.move.x, it.move.y) - (30 - 8) / (56 - 8)) < 1e-3,
-      'analog rescale unchanged (30px tilt)');
+    /* PEEK-152 replaced the linear rescale with a ^1.6 response curve on
+     * the raw tilt (deadzone edge stays 0, full tilt stays 1), so a 30px
+     * tilt now reports 0.339 instead of the linear (30-8)/(56-8)=0.458.
+     * The grab semantics this test guards (origin at the base, one stick
+     * per touch, move normalized) are unchanged. */
+    const shaped30 = (Math.pow(30 / 56, 1.6) - Math.pow(8 / 56, 1.6)) / (1 - Math.pow(8 / 56, 1.6));
+    assert.ok(Math.abs(Math.hypot(it.move.x, it.move.y) - shaped30) < 1e-3,
+      'analog rescale follows the PEEK-152 move curve (30px tilt)');
   } finally { h.done(); }
 });
 

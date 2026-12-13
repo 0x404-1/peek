@@ -9,8 +9,11 @@
  * Controls:
  *   - Touch, twin-stick: touch on LEFT half of the canvas = move stick,
  *     touch on RIGHT half = aim stick (floating sticks: base appears where
- *     the thumb lands). Fire while the aim stick is pushed past its
- *     deadzone. Both thumbs work at the same time (separate touch ids).
+ *     the thumb lands). PEEK-152 aim/fire split: the aim angle tracks past
+ *     a small deadzone (10px) so the thumb can sweep 360° without firing;
+ *     only the OUTER RING (past 70% of the stick radius, 39.2px) fires.
+ *     Release — or dropping back inside the ring — stops firing; the last
+ *     aim angle holds. Both thumbs work at the same time (separate ids).
  *   - Keyboard/mouse: WASD move, mouse aims (needs player position via
  *     update(dt, player)), hold left mouse button to fire.
  *   - R reload (one-shot), P or Esc pause (edge), M mute (edge).
@@ -26,8 +29,9 @@
  *   PEEK.input.endFrame();                    // last line of the frame
  *
  * HUD (js/hud.js) can read PEEK.input.sticks.{move,aim} for twin-stick
- * visuals: { active, ox, oy, x, y, dx, dy, mag, radius, deadzone } and
- * PEEK.input.pointerMode ('touch' | 'mouse' | 'none').
+ * visuals: { active, ox, oy, x, y, dx, dy, mag, radius, deadzone,
+ * fireRadius } — the HUD draws the aim stick's fire ring from fireRadius —
+ * and PEEK.input.pointerMode ('touch' | 'mouse' | 'none').
  *
  * Gamepad (PEEK-114): poll happens inside update() — left stick move,
  * right stick aim + fire past deadzone, right trigger fire, X/Square
@@ -72,7 +76,10 @@
  * the ring, recentres on release. Movement is analog: 8px deadzone, full
  * tilt (56px) = full speed, small tilt walks, direction never snaps, and
  * the reported move eases toward the stick target (PEEK-150: ~22ms up, ~10ms stop) so starts and
- * stops feel light. Aim fires past 14px. Phone diagnosis fixes: no more
+ * stops feel light. PEEK-152: a ^1.6 response curve makes small/mid tilt
+ * slower and more precise (full tilt still exactly full speed, diagonals
+ * never faster), and the aim stick splits aim from fire — aim past 10px,
+ * fire only in the outer ring past 39.2px (70%). Phone diagnosis fixes: no more
  * garbage vectors when the orientation changes mid-touch (releaseAll),
  * touchcancel already released sticks, and compatibility mouse events
  * fired after taps no longer twitch aim/fire (450ms guard).
@@ -88,12 +95,28 @@
   var W = cfg.W || 960;
   var H = cfg.H || 540;
 
-  var STICK_RADIUS = 56;   // max deflection, logical px
+  var STICK_RADIUS = 56;   // max deflection, logical px (kept in PEEK-152 —
+                           // homes, grab radius and HUD rings stay consistent)
   /* PEEK-136: split deadzones — the move stick gets a small one (a small
-   * tilt walks), the aim stick keeps the larger one (aim + fire only when
-   * clearly pushed). */
+   * tilt walks), the aim stick a small one too (fine aiming). */
   var MOVE_DEADZONE = 8;   // move stick deadzone, logical px
-  var AIM_DEADZONE = 14;   // aim stick deadzone (aim + fire threshold), px
+  var AIM_DEADZONE = 10;   // aim stick deadzone: the ANGLE tracks past this
+  /* PEEK-152 aim/fire split: aiming and firing no longer share a threshold.
+   * The right thumb can turn 360° inside the aim zone (10px..39.2px)
+   * without firing; only pushing into the OUTER RING (past 70% of the
+   * stick radius) fires. Release — or dropping back inside the ring —
+   * stops firing; the last aim angle always holds. The HUD draws the ring
+   * (sticks.aim.fireRadius) so the boundary is visible on the phone. */
+  var FIRE_FRACTION = 0.7; // fire ring starts at 70% of the stick radius
+  var FIRE_RADIUS = STICK_RADIUS * FIRE_FRACTION;   // 39.2px
+  /* PEEK-152 move curve: the raw tilt (0..1 over the stick radius) is
+   * shaped with a ^MOVE_CURVE exponent, then rescaled so the deadzone edge
+   * stays 0 and full tilt stays exactly 1 — small/mid tilt is slower and
+   * more precise, full tilt is exactly full speed, diagonals never exceed
+   * full speed. Top speed and PEEK-150 accel/friction are untouched. */
+  var MOVE_CURVE = 1.6;    // exponent on the normalized tilt
+  var CURVE_LO = Math.pow(MOVE_DEADZONE / STICK_RADIUS, MOVE_CURVE);
+  var CURVE_SPAN = 1 - CURVE_LO;
   /* PEEK-136: fixed visible twin sticks. The bases are always drawn at
    * these homes on touch devices (HUD reads PEEK.input.stickHomes). A touch
    * starting within STICK_GRAB of a home drives that stick from the home
@@ -156,12 +179,14 @@
   /* Live Intent object: stable identity, read it fresh every frame. */
   var intent = { move: { x: 0, y: 0 }, aimAngle: 0, firing: false, reload: false };
 
-  /* Twin-stick visuals for the HUD (also stable identities). */
-  function newStick(dz) {
+  /* Twin-stick visuals for the HUD (also stable identities). PEEK-152:
+   * `fireRadius` marks the outer fire ring (0 = no ring, move stick). */
+  function newStick(dz, fireRadius) {
     return { active: false, ox: 0, oy: 0, x: 0, y: 0, dx: 0, dy: 0, mag: 0,
-             radius: STICK_RADIUS, deadzone: dz };
+             radius: STICK_RADIUS, deadzone: dz, fireRadius: fireRadius || 0 };
   }
-  var sticks = { move: newStick(MOVE_DEADZONE), aim: newStick(AIM_DEADZONE) };
+  var sticks = { move: newStick(MOVE_DEADZONE),
+                 aim: newStick(AIM_DEADZONE, FIRE_RADIUS) };
 
   /* Touch button state (PEEK-118): stable-identity array — zone geometry plus
    * live pressed/justPressed flags. The HUD iterates and draws these as-is. */
@@ -386,8 +411,14 @@
       var mdx = mv.x - mv.ox, mdy = mv.y - mv.oy;
       var mmag = Math.sqrt(mdx * mdx + mdy * mdy);
       if (mmag > MOVE_DEADZONE) {
-        var gain = Math.min(1, (mmag - MOVE_DEADZONE) /
-                              (STICK_RADIUS - MOVE_DEADZONE)) / mmag;
+        /* PEEK-152 move curve: shape the raw tilt (0..1 over the stick
+         * radius) with a ^MOVE_CURVE exponent, rescaled so the deadzone
+         * edge stays 0 and full tilt stays exactly 1. Small/mid tilts
+         * become slower and more precise; direction is preserved exactly,
+         * so a diagonal is never faster than a straight push. */
+        var tn = Math.min(1, mmag / STICK_RADIUS);
+        var shaped = (Math.pow(tn, MOVE_CURVE) - CURVE_LO) / CURVE_SPAN;
+        var gain = shaped / mmag;
         mx = mdx * gain; my = mdy * gain;
       }
       analog = true;
@@ -447,11 +478,15 @@
       updateStick(sticks.aim, av);
       var adx = av.x - av.ox, ady = av.y - av.oy;
       var amag = Math.sqrt(adx * adx + ady * ady);
+      /* PEEK-152 aim/fire split: the angle tracks past the small aim
+       * deadzone (the thumb sweeps 360° without firing); only the outer
+       * ring (past FIRE_RADIUS) fires. Dropping back inside the ring or
+       * releasing stops firing; the last aim angle holds either way. */
       if (amag > AIM_DEADZONE) {
         intent.aimAngle = Math.atan2(ady, adx);
-        firing = true;                               // pushed past deadzone
         aimDriven = true;
       }
+      if (amag > FIRE_RADIUS) firing = true;
     } else {
       resetStick(sticks.aim);
       var pAim = pad ? padAim(pad) : null;           // right stick aims + fires

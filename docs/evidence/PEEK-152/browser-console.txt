@@ -1,0 +1,58 @@
+PEEK-152 browser console captures - headless Chrome, phone size 844x390
+========================================================================
+Setup (pipeline proven in PEEK-136/141/147 evidence):
+  - google-chrome --headless=new --no-sandbox --disable-gpu
+    --disable-dev-shm-usage --window-size=844,390
+    --run-all-compositor-stages-before-draw --virtual-time-budget=4000
+    --enable-logging=stderr --v=0 --screenshot=<png>
+  - Demo page docs/evidence/PEEK-152/feel-demo.html loads the REAL
+    js/config|arena|input|hud modules (no stubs), wires PEEK.input.init()
+    and runs a 60fps PEEK.input.update(1/60, player) loop exactly like the
+    game, so the stick visuals / intent numbers are the live ones.
+  - Touches go through the REAL DOM path (synthetic TouchEvent, canvas
+    listeners) - not the _test hooks - and toClient() inverts the
+    PEEK-137 letterbox mapping (uniform scale + centered content box) so
+    touches land exactly on the drawn stick bases.
+  - The canvas bitmap is the logical 960x540 frame (like index.html);
+    CSS displays it letterboxed. Headless viewport is 844x303 (content
+    box 539x303 at x=153 under the dvh quirk) -> 844x390 PNG with the
+    black band at the bottom, same as PEEK-147 captures.
+  - One baked frame per pose (canvas.toDataURL -> fixed <img> with
+    object-fit:contain, canvas hidden). rAF shimmed to setTimeout 16ms.
+
+--- POSE aim (?pose=aim) -> fire-ring-aim-844x390.png ---
+[trace] LEFT thumb down on the move base
+[trace] LEFT thumb to 28px (mid tilt) - curve slows it, see numbers
+[trace] RIGHT thumb down on the aim base - fire ring should be visible
+[trace] RIGHT thumb to 25px (aim pose, ring at 39.2px)
+[trace] POSE aim aim.mag=25.0px fireRadius=39.2 firing=false aimAngle=-45.0deg
+        move.x=-0.299 (-62.7px/s; linear 28px would be 87.5px/s)
+[trace] RECT 0,0 844x303
+[trace] FRAME-BAKED aim
+[trace] DONE
+
+--- POSE fire (?pose=fire) -> fire-ring-fire-844x390.png ---
+[trace] LEFT thumb down on the move base
+[trace] LEFT thumb to 28px (mid tilt) - curve slows it, see numbers
+[trace] RIGHT thumb down on the aim base - fire ring should be visible
+[trace] RIGHT thumb to 50px (fire pose, ring at 39.2px)
+[trace] POSE fire aim.mag=50.0px fireRadius=39.2 firing=true aimAngle=-45.0deg
+        move.x=-0.299 (-62.7px/s; linear 28px would be 87.5px/s)
+[trace] RECT 0,0 844x303
+[trace] FRAME-BAKED fire
+[trace] DONE
+
+Visual read of the two PNGs:
+  - fire-ring-aim-844x390.png: both sticks live. The right stick shows the
+    outer base ring (56px) AND the fire ring (39.2px, dim) with the knob
+    at 25px NW - INSIDE the ring. Label: "AIM ZONE = no fire", firing
+    false. Left stick knob at 28px mid tilt; label shows the measured
+    62.7px/s (linear would be 87.5px/s).
+  - fire-ring-fire-844x390.png: same frame with the right thumb pushed to
+    50px - the knob now sits OUTSIDE the fire ring and the ring is tinted
+    HOT (coral). Label: "OUTER RING = FIRE", firing true. The fire ring
+    boundary is plainly visible in both shots.
+
+QA-render note: this is the real game HUD (hud.draw with the live input
+module) over the PEEK-147 arena QA renderer, so the fire ring, stick
+knobs, buttons, ammo bar and score are exactly what a phone shows.

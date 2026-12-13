@@ -1,0 +1,166 @@
+<!doctype html>
+<!-- PEEK-152 evidence: phone QA for the aim/fire split + move curve.
+     Loads the REAL js/config|arena|input|hud, drives real DOM TouchEvents
+     at the fixed stick homes and bakes one frame per pose:
+       ?pose=aim  - left thumb 28px mid tilt, right thumb 25px INSIDE the
+                    fire ring (aim zone: angle tracks, firing=false)
+       ?pose=fire - right thumb pushed to 50px, into the OUTER RING
+                    (firing=true, ring tinted hot by the HUD)
+     The HUD draws the fire ring (sticks.aim.fireRadius = 39.2px = 70% of
+     56px); labels + the measured move numbers are painted on the canvas.
+     Screenshot: google-chrome --headless=new --window-size=844,390
+       --virtual-time-budget=4000 --screenshot=<png> file://...?pose=aim   -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>PEEK-152 fire-ring trace (QA)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e14; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+</style>
+</head>
+<body>
+<script>
+  try { document.documentElement.requestFullscreen = function () { return Promise.resolve(); }; } catch (e) {}
+  try { if (screen.orientation) screen.orientation.lock = function () { return Promise.resolve(); }; } catch (e) {}
+</script>
+<script src="../../../js/config.js"></script>
+<script>
+  /* PEEK-136 lesson: rAF is not reliably scheduled under virtual time. */
+  window.requestAnimationFrame = function (fn) { setTimeout(function () { fn(performance.now()); }, 16); };
+</script>
+<script src="../../../js/arena.js"></script>
+<script src="../../../js/input.js"></script>
+<script src="../../../js/hud.js"></script>
+<script>
+(function () {
+  'use strict';
+  var W = PEEK.config.W, H = PEEK.config.H;
+  var pose = /pose=fire/.test(location.search || '') ? 'fire' : 'aim';
+
+  var canvas = document.createElement('canvas');
+  document.body.appendChild(canvas);
+  var ctx = canvas.getContext('2d');
+  /* The game draws in logical 960x540 units; the bitmap IS the logical
+   * frame (like index.html's <canvas width=960 height=540>). CSS displays
+   * it letterboxed (input.init pins object-fit:contain) and toLogical
+   * inverts exactly that content box. */
+  canvas.width = 960;
+  canvas.height = 540;
+
+  PEEK.arena.setMap('yard');
+  PEEK.input.init(canvas);
+
+  /* frame loop: input.update() refreshes the sticks/intent HUD state the
+   * same way the game does; the eased move numbers settle like on a phone */
+  setInterval(function () { PEEK.input.update(1 / 60, { x: 480, y: 270 }); }, 16);
+
+  /* ---------------- real TouchEvents (inverse of toLogical) ------------- */
+  /* PEEK-137: toLogical inverts the LETTERBOXED content box (object-fit:
+   * contain), so this must be the exact forward map: uniform scale + centred */
+  function toClient(lx, ly) {
+    var r = canvas.getBoundingClientRect();
+    var scale = Math.min(r.width / W, r.height / H);
+    return { x: r.left + (r.width - W * scale) / 2 + lx * scale,
+             y: r.top + (r.height - H * scale) / 2 + ly * scale };
+  }
+  function mk(id, cx, cy) {
+    if (typeof Touch === 'function') {
+      return new Touch({ identifier: id, target: canvas, clientX: cx, clientY: cy });
+    }
+    return { identifier: id, target: canvas, clientX: cx, clientY: cy,
+             radiusX: 1, radiusY: 1, rotationAngle: 0, force: 1 };
+  }
+  function fire(type, list) {
+    var changed = [];
+    for (var i = 0; i < list.length; i++) {
+      var c = toClient(list[i].lx, list[i].ly);
+      changed.push(mk(list[i].id, c.x, c.y));
+    }
+    try {
+      canvas.dispatchEvent(new TouchEvent(type, {
+        touches: type === 'touchend' ? [] : changed, changedTouches: changed,
+        bubbles: true, cancelable: true }));
+    } catch (err) {
+      var ev = new Event(type, { bubbles: true, cancelable: true });
+      ev.touches = type === 'touchend' ? [] : changed;
+      ev.changedTouches = changed;
+      canvas.dispatchEvent(ev);
+    }
+  }
+
+  /* ------------------------------- timeline ----------------------------- */
+  var HOME = PEEK.input.stickHomes;      // move {136,458}, aim {824,458}
+  var steps = [];
+  function at(t, fn) { steps.push({ t: t, fn: fn, done: false }); }
+  function log(s) { console.log('[trace] ' + s); }
+
+  var AIM_PX = pose === 'fire' ? 50 : 25;         // right-thumb deflection
+  var AIM_ANG = pose === 'fire' ? -Math.PI / 4 : -Math.PI / 4;
+  var MOVE_PX = 28;                                // left thumb: mid tilt west
+  at(0.20, function () { fire('touchstart', [{ id: 1, lx: HOME.move.x, ly: HOME.move.y }]);
+    log('LEFT thumb down on the move base'); });
+  at(0.35, function () { fire('touchmove', [{ id: 1, lx: HOME.move.x - MOVE_PX, ly: HOME.move.y }]);
+    log('LEFT thumb to 28px (mid tilt) — curve slows it, see numbers'); });
+  at(0.50, function () { fire('touchstart', [{ id: 2, lx: HOME.aim.x, ly: HOME.aim.y }]);
+    log('RIGHT thumb down on the aim base — fire ring should be visible'); });
+  at(0.65, function () {
+    fire('touchmove', [{ id: 2, lx: HOME.aim.x + Math.cos(AIM_ANG) * AIM_PX,
+                                ly: HOME.aim.y + Math.sin(AIM_ANG) * AIM_PX }]);
+    log('RIGHT thumb to ' + AIM_PX + 'px (' + pose + ' pose, ring at 39.2px)');
+  });
+  at(1.50, function () {
+    var it = PEEK.input.intent, a = PEEK.input.sticks.aim, m = PEEK.input.sticks.move;
+    log('POSE ' + pose + ' aim.mag=' + a.mag.toFixed(1) + 'px fireRadius=' +
+      a.fireRadius.toFixed(1) + ' firing=' + it.firing + ' aimAngle=' +
+      (it.aimAngle * 180 / Math.PI).toFixed(1) + 'deg' +
+      ' move.x=' + it.move.x.toFixed(3) + ' (' + (it.move.x * PEEK.config.playerSpeed).toFixed(1) +
+      'px/s; linear 28px would be ' + (0.4167 * PEEK.config.playerSpeed).toFixed(1) + 'px/s)');
+  });
+  at(1.70, function () {                           // paint the labelled frame
+    var it = PEEK.input.intent;
+    PEEK.arena.draw(ctx, { waypoints: true });
+    PEEK.hud.draw(ctx, { phase: 'play',
+      player: { x: 480, y: 270, hp: 100, weapon: 'rifle', ammo: 12, mag: 12, reloading: 0 },
+      bot: { x: 200, y: 270, hp: 100, weapon: 'rifle', ammo: 12, mag: 12, reloading: 0 },
+      score: { player: 0, bot: 0 }, difficulty: 'easy', timer: 45 });
+    ctx.textAlign = 'left'; ctx.font = 'bold 20px monospace'; ctx.fillStyle = '#e8f0ff';
+    ctx.fillText('PEEK-152 ' + (pose === 'fire' ? 'OUTER RING = FIRE' : 'AIM ZONE = no fire'), 16, 30);
+    ctx.font = '12px monospace';
+    ctx.fillStyle = '#7ee787';
+    var mv = PEEK.input.sticks.move, am = PEEK.input.sticks.aim;
+    ctx.fillText('R stick mag ' + am.mag.toFixed(0) + 'px / ring ' + am.fireRadius.toFixed(1) +
+      'px -> firing ' + it.firing, 16, 48);
+    ctx.fillText('L stick 28px tilt -> ' + (Math.hypot(it.move.x, it.move.y) * 210).toFixed(1) +
+      'px/s (linear would be 87.5px/s)', 16, 64);
+    ctx.fillStyle = pose === 'fire' ? '#ff8a70' : '#79c0ff';
+    ctx.fillText(pose === 'fire' ? 'outer ring: bullets!' : 'inside the ring: turn freely, no bullets', 16, 80);
+    var r = canvas.getBoundingClientRect();
+    var img = document.createElement('img');
+    img.src = canvas.toDataURL('image/png');
+    /* same element box + contain => same letterboxed display as the canvas */
+    img.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top +
+      'px;width:' + r.width + 'px;height:' + r.height +
+      'px;object-fit:contain;z-index:9;pointer-events:none;';
+    document.body.appendChild(img);
+    canvas.style.visibility = 'hidden';            // only the baked frame shows
+    log('RECT ' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' +
+      Math.round(r.width) + 'x' + Math.round(r.height));
+    log('FRAME-BAKED ' + pose);
+    log('DONE');
+  });
+
+  var t0 = performance.now();
+  function tick() {
+    var t = (performance.now() - t0) / 1000;
+    for (var i = 0; i < steps.length; i++) {
+      if (!steps[i].done && t >= steps[i].t) { steps[i].done = true; steps[i].fn(); }
+    }
+    if (t < 2.6) setTimeout(tick, 16);
+  }
+  tick();
+})();
+</script>
+</body>
+</html>

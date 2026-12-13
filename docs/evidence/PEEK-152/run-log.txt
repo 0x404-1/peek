@@ -1,0 +1,74 @@
+PEEK-152 test run log
+=====================
+Date: 2026-12-13   Node: v24.22.2   main: c1683ae (PEEK-151 merged, pulled first)
+
+Full suite (node --test, repo root):
+  tests 209 / pass 209 / fail 0 / skipped 0
+  (196 pre-existing at main c1683ae + 13 new PEEK-152 mobile-feel tests)
+
+PEEK-152 suite (docs/evidence/PEEK-152/mobile-feel.test.js): 13/13
+  1. aim zone: right thumb sweeps 360 deg at 25px depth, never fires
+     (18 octant steps, aim angle tracks every step)
+  2. 9px floor kept: neither aims nor fires (PEEK-102 legacy, 9 < 10)
+  3. outer ring fires: 30px no fire -> 45px fires -> back to 25px stops
+     -> 50px fires again -> release stops, aim angle HOLDS
+  4. ring edge: 40px fires (the PEEK-136/137/118 fixtures push exactly
+     40px, so they keep passing unmodified)
+  5. move curve numbers (steady state, playerSpeed 210):
+       tilt   curve px/s   linear px/s
+       14px   14.1         26.3        (fraction 0.067 vs 0.125)
+       20px   32.5         52.5        (0.155 vs 0.250)
+       28px   62.7         87.5        (0.299 vs 0.417)  <- mid tilt
+       40px   118.5        140.0       (0.564 vs 0.667)
+       56px   210.0        210.0       (exactly 1.0 = exactly full speed)
+     asserts: curve value within 0.004 of the closed form, measurably
+     below linear (>0.05 gap), mid tilt under 75% of linear, small tilt
+     under 60%
+  6. curve invariants: deadzone edge crawls (9px -> x<0.02), monotonic
+     14->56, ends exactly at 1.0
+  7. diagonal not faster: full-tilt NE magnitude exactly 1.0 (210px/s);
+     mid diagonal shaped by magnitude, direction preserved
+  8. top speed/physics untouched: playerSpeed 210, MOVE_ACCEL 4200,
+     MOVE_FRICTION 5200 (combat.js not modified)
+  9. PC unchanged: WASD digital instant, mouse aims, LMB hold fires
+ 10. gamepad unchanged: right stick aims+fires past PAD_DEADZONE 0.22,
+     trigger fires, left stick rescale still LINEAR (0.5 tilt -> (0.5-
+     0.22)/(1-0.22), the touch curve does not touch the pad)
+ 11. auto-fire (PEEK-146) untouched: flag defaults off, toggle works,
+     capacity 2/3 rule intact, updateFighter fires on a visible target
+     with firing:false in the intent
+ 12. HUD fire ring: sticks.aim.fireRadius = 39.2 exposed; hud.draw paints
+     arcs at r=56 (base) and r=39.2 (FIRE RING) at the aim stick origin;
+     no 39.2 arc at the move stick origin
+ 13. stick visual contract: radius 56, deadzone 10, fireRadius 39.2,
+     raw mag reported
+
+Legacy suites re-run after the change (all green):
+  PEEK-102 arena-input, PEEK-114 gamepad, PEEK-118 touch-buttons,
+  PEEK-125 mobile-shell, PEEK-136 twin-sticks, PEEK-137 geom,
+  PEEK-139 facing, PEEK-151 playtest  ->  103/103 together
+  Full repo: 209/209.
+
+Two cross-file notes (both documented in README.md):
+  1. UPDATED canary (ticket-mandated): docs/evidence/PEEK-137/geom.test.js
+     'PEEK-136 grab semantics unchanged' pinned the LINEAR rescale
+     (30px tilt == (30-8)/(56-8) = 0.458). PEEK-152 replaces linear with
+     the ^1.6 curve (30px == 0.339), so the pinned constant was updated
+     to the curve value; the grab-semantics assertions (origin at the
+     base, one stick per touch, normalized move) are unchanged.
+     Precedent: PEEK-151 updated docs/evidence/PEEK-140/weapons.test.js
+     the same way. No js file outside ownership was touched.
+  2. PRE-EXISTING FLAKE (not mine, not touched): docs/evidence/PEEK-133/
+     maps.test.js 'bot actually patrols' fails intermittently at CLEAN
+     main c1683ae - reproduced 3/5 stashed runs (bot.js picks random
+     personalities since PEEK-148; a personality that camps the spawn
+     logs 0/240 moving frames). bot.js is not owned by PEEK-152 and the
+     flake is input-independent (reproduced with input.js not even
+     loaded). It passed in the full-suite runs for this task.
+
+Screenshots (844x390 headless Chrome, one baked frame each):
+  fire-ring-aim-844x390.png   knob INSIDE the ring (25px): ring dim,
+                              firing false, "AIM ZONE = no fire"
+  fire-ring-fire-844x390.png  knob OUTSIDE the ring (50px): ring HOT,
+                              firing true, "OUTER RING = FIRE"
+  Traces + visual read: browser-console.txt

@@ -217,7 +217,9 @@
    * touch devices (move bottom-left, aim/fire bottom-right). An active
    * stick draws its base at its (possibly floating) origin with the knob
    * following the thumb, clamped to the ring; an idle stick rests at its
-   * home with a dimmed ring and a centred knob. */
+   * home with a dimmed ring and a centred knob. PEEK-152: the aim stick
+   * also draws its fire ring (sticks.aim.fireRadius) so the aim-vs-fire
+   * boundary is visible; the ring tints hot while firing. */
   function sticks(ctx) {
     const homes = P.input.stickHomes ||
       { move: { x: 136, y: 458 }, aim: { x: 824, y: 458 } };
@@ -234,6 +236,17 @@
       ctx.strokeStyle = live ? '#ffffff99' : '#ffffff2e';
       ctx.lineWidth = 2;
       ctx.stroke();
+      /* PEEK-152: fire ring on the aim stick — the visible boundary
+       * between the aim zone (fine turning, no shots) and the outer
+       * firing ring. Tints hot while the stick is actually firing. */
+      if (stick.fireRadius > 0) {
+        const hot = stick.active && stick.mag > stick.fireRadius;
+        ctx.beginPath();
+        ctx.arc(ox, oy, stick.fireRadius, 0, 2*Math.PI);
+        ctx.strokeStyle = hot ? '#ff8a70cc' : '#ffffff42';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
       const kx = ox + (stick.active ? stick.dx * k : 0);
       const ky = oy + (stick.active ? stick.dy * k : 0);
       ctx.beginPath();
