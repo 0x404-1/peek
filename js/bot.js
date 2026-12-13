@@ -35,18 +35,46 @@
     expert: {reaction: 0.01, aimError: 0.004, turnRate: 7.5, burst: 0.34, strafeTime: [0.35, 0.8], lead: 0.1, settleFloor: 0.25, initialStrafe: 0.04, peekEvery: [1.7, 3.0], memory: 3.0, fakePeekChance: 0.35}
   };
 
-  // PEEK-148 personalities: chosen per match in createBot (or forced via
-  // options.personality), orthogonal to difficulty. HUD reads the name
-  // from bot state (personalityName) — the bot exposes it as data.
+  // PEEK-148 — bot personalities. A personality bends *style* on top of
+  // the difficulty profile; the profile alone still sets the skill ladder
+  // (reaction, aim error, turn rate, memory), so Easy < Normal < Hard <
+  // Expert stays ordered for every personality. The pick is drawn once
+  // per match and held across that match's rounds (setPersonality /
+  // newMatch are the controls). The chosen name is exposed as data:
+  // state.personalityName, and bot.personality on the fighter — the HUD
+  // receives the fighter as state.bot, so it can print the name.
   var PERSONALITIES = {
-    rusher:  {name: 'RUSHER',  desc: 'fast close, pushes the fight'},
-    camper:  {name: 'CAMPER',  desc: 'holds angles from cover'},
-    peeker:  {name: 'PEEKER',  desc: 'wide/narrow and fake peeks'},
-    sprayer: {name: 'SPRAYER', desc: 'long weak-discipline bursts'}
+    rusher:  {name: 'RUSHER',  desc: 'Fast close: pushes inside 165 units',
+              strafe: 0.7,  burst: 0.95, peek: 1.6,  closeIn: 165},
+    camper:  {name: 'CAMPER',  desc: 'Holds an angle from cover',
+              strafe: 1.35, burst: 1.3,  peek: 1.5,  holdStill: true, holdAngle: true},
+    peeker:  {name: 'PEEKER',  desc: 'Wide, narrow and fake peeks',
+              strafe: 1.0,  burst: 1.0,  peek: 0.65, peekPlay: true},
+    sprayer: {name: 'SPRAYER', desc: 'Long sprays, weak trigger discipline',
+              strafe: 0.75, burst: 1.9,  peek: 1.1,  aimError: 1.3}
   };
   var PERSONALITY_IDS = ['rusher', 'camper', 'peeker', 'sprayer'];
-  // Expert always plays the full peek repertoire (PEEK-131/132); a
-  // PEEKER personality gets the same repertoire at any difficulty.
+  var activePersonality = null;   // per-match pick, held across rounds
+
+  function personalityIdOf(v) {
+    var k = typeof v === 'string' ? v.toLowerCase() : '';
+    return PERSONALITIES[k] ? k : null;
+  }
+  function pickPersonality(rngFn) {
+    var r = (typeof rngFn === 'function' ? rngFn : Math.random)();
+    if (!(r >= 0 && r < 1)) r = 0;
+    return PERSONALITY_IDS[Math.floor(r * PERSONALITY_IDS.length)];
+  }
+  function styleOf(state) { return (state && state.personalityConf) || {}; }
+  // Camper camping rule: hold the angle while the fight is open, but hunt
+  // the finishing blow once the player is one hit from death — otherwise a
+  // camper can sit on a corner while a badly hurt player walks away.
+  function holdsAngle(state) {
+    if (!styleOf(state).holdAngle) return false;
+    return state.playerHp === undefined || state.playerHp > LOW_HP + 6;
+  }
+  // Expert always plays the full peek repertoire (PEEK-131/132); a PEEKER
+  // personality gets the same repertoire at any difficulty.
   function peekPlayOf(state) { return !!(state.peekPlay || state.difficulty === 'expert'); }
 
   var MEMORY_TIME = 2.0;      // s, remembers last seen position this long
@@ -506,16 +534,17 @@
     if (!DIFFICULTIES[key]) key = 'normal';
     var p = DIFFICULTIES[key];
     var rngFn = (options && typeof options.rng === 'function') ? options.rng : Math.random;
-    var persId = (options && typeof options.personality === 'string' && PERSONALITIES[options.personality.toLowerCase()])
-      ? options.personality.toLowerCase()
-      : PERSONALITY_IDS[Math.floor(rngFn() * PERSONALITY_IDS.length)];
+    // Personality: forced for this brain, else the match's pick (held), else
+    // drawn now — this call is then the first round of a new match.
+    var persId = (options && personalityIdOf(options.personality)) || activePersonality || pickPersonality(rngFn);
+    activePersonality = persId;
     var pers = PERSONALITIES[persId];
     var basePeek = p.peekEvery || [2.5, 5.0];
-    var peekScale = persId === 'rusher' ? 1.6 : persId === 'camper' ? 0.75 : persId === 'peeker' ? 0.7 : 1.1;
+    var peekScale = pers.peek || 1;
     return {
       difficulty: key,
       reactionTime: p.reaction,
-      aimErrorBase: p.aimError,
+      aimErrorBase: p.aimError * (pers.aimError || 1),
       turnRate: p.turnRate,
       leadFactor: (p.lead !== undefined ? p.lead : LEAD_FACTOR),
       settleFloor: (p.settleFloor !== undefined ? p.settleFloor : 0.35),
@@ -524,6 +553,7 @@
       personalityName: pers.name,
       personalityDesc: pers.desc,
       personality: {id: persId, name: pers.name, desc: pers.desc},
+      personalityConf: pers,
       peekPlay: key === 'expert' || persId === 'peeker',
       memoryTime: p.memory || MEMORY_TIME,
       weaponId: 'rifle',         // updated per frame from the fighter
@@ -534,6 +564,7 @@
       waypointIndex: 0,
       seen: false,             // current-frame line of sight to a live player
       lastSeen: null,          // {x,y} of last visual contact
+      lastContact: null,       // {x,y} of the last visual contact ever (camper)
       memoryTimer: 0,          // counts down from MEMORY_TIME after losing sight
       reactionTimer: 0,        // must elapse after (re)acquisition before firing
       stillTime: 0,            // grows while the bot stands still; shrinks aim error
@@ -595,9 +626,7 @@
     }
     // PEEK-148 rhythms: rusher repositions fast, camper settles to hold,
     // sprayer barely repositions between long bursts.
-    if (state.personalityId === 'rusher') state.engageTimer *= 0.7;
-    else if (state.personalityId === 'camper') state.engageTimer *= 1.3;
-    else if (state.personalityId === 'sprayer') state.engageTimer *= 0.6;
+    state.engageTimer *= (styleOf(state).strafe || 1);
     if (state.rng() < flipChance) state.strafeDir = -state.strafeDir;
   }
   function startBurst(state) {
@@ -612,8 +641,7 @@
     if (tac.burstTime) state.engageTimer = tac.burstTime;
     else state.engageTimer = DIFFICULTIES[state.difficulty].burst * (tac.burstScale || 1) * (0.8 + state.rng() * 0.45);
     // Camper holds the angle (longer bursts); sprayer discipline is weak.
-    if (state.personalityId === 'camper') state.engageTimer *= 1.35;
-    else if (state.personalityId === 'sprayer') state.engageTimer *= 1.9;
+    state.engageTimer *= (styleOf(state).burst || 1);
     sampleAimBias(state);
   }
   function startPeek(state, bot) {
@@ -712,6 +740,10 @@
       state.angle = (typeof bot.angle === 'number') ? bot.angle : Math.PI;
     }
     state.weaponId = weaponIdOf(bot);
+    // PEEK-148 HUD data: the chosen personality rides on the fighter, and
+    // the fighter is what the HUD receives as state.bot.
+    if (state.personalityName) bot.personality = state.personalityName;
+    if (state.personalityId) bot.personalityId = state.personalityId;
     if (!state.posHist) state.posHist = [];
     if (state.lastStuckAt === undefined) state.lastStuckAt = -10;
 
@@ -739,6 +771,7 @@
         }
       }
       state.lastSeen = {x: player.x, y: player.y};
+      state.lastContact = {x: player.x, y: player.y};   // camper's angle anchor
       state.lastThreatAngle = angleTo(bot.x, bot.y, player.x, player.y);
       state.memoryTimer = state.memoryTime || MEMORY_TIME;
     } else if (state.memoryTimer > 0) {
@@ -754,6 +787,7 @@
         }
       }
     }
+    if (playerAlive) state.playerHp = player.hp;
     if (state.reactionTimer > 0) state.reactionTimer = Math.max(0, state.reactionTimer - dt);
 
     // --- Stillness + stuck watchdog (0.4s window, fires within 0.5s). ---
@@ -907,11 +941,11 @@
         // off when crowded. Rifle/secondaries keep pure strafing.
         var rangeMove = null;
         var tacR = tacticsOf(state);
-        if (seen && playerAlive && (tacR.closeIn || tacR.keepDistance || state.personalityId === 'rusher')) {
+        if (seen && playerAlive && (tacR.closeIn || tacR.keepDistance || styleOf(state).closeIn)) {
           var dNow = dist(bot.x, bot.y, player.x, player.y);
           var radial = null;
           if (tacR.closeIn && dNow > tacR.preferRange) radial = toT;
-          else if (state.personalityId === 'rusher' && dNow > (tacR.minRange ? tacR.minRange + 45 : 170)) radial = toT;
+          else if (styleOf(state).closeIn && dNow > (tacR.minRange ? tacR.minRange + 45 : styleOf(state).closeIn)) radial = toT;
           else if (tacR.keepDistance && dNow < tacR.preferRange * 0.85) radial = {x: -toT.x, y: -toT.y};
           if (radial) {
             var cand = slideGuard(bot, radial);
@@ -939,8 +973,10 @@
             else move = {x: 0, y: 0};
           }
         }
-        // Camper: shuffle in place rather than travelling — hold cover.
-        if (state.personalityId === 'camper' && (move.x || move.y)) move = {x: move.x * 0.45, y: move.y * 0.45};
+        // Camper holds the angle: stand still on the spot and shoot
+        // instead of strafing through the fight. It still respects weapon
+        // range — a close-range weapon keeps closing until it holds.
+        if (styleOf(state).holdStill && seen && holdsAngle(state) && !tacR.closeIn) move = {x: 0, y: 0};
         if (state.engageTimer <= 0 && seen && state.reactionTimer <= 0) {
           // PEEK-121: don't open the first burst while the aim is still
           // swinging onto a target acquired from behind (patrol facing).
@@ -984,6 +1020,12 @@
       var huntKey = 'hunt:' + Math.round(state.lastSeen.x / 30) + ',' + Math.round(state.lastSeen.y / 30);
       var fol = followPath(state, bot, state.lastSeen, state.difficulty === 'expert' ? 18 : 26, huntKey);
       move = fol.arrived ? {x: 0, y: 0} : fol.dir;
+      // Camper holds the angle it last saw the player from for about a
+      // second instead of chasing the memory across the map; after that it
+      // hunts normally so a round never stalemates on a held corner.
+      if (holdsAngle(state) && state.memoryTimer > 0.9) move = {x: 0, y: 0};
+      // Hold over: re-check the corner instead of waiting out the round.
+      else if (holdsAngle(state)) state.peekCooldown = Math.min(state.peekCooldown, 0.25);
       desiredAngle = angleTo(bot.x, bot.y, state.lastSeen.x, state.lastSeen.y);
       // PEEK-132 (expert): arrived at last-seen with no contact — scan
       // the likely corners around it instead of staring at one point.
@@ -1070,6 +1112,17 @@
       if (state.peekCooldown <= 0 && walls().length && startPeek(state, bot)) {
         move = {x: 0, y: 0};
         desiredAngle = state.angle;
+      } else if (holdsAngle(state) && state.lastContact) {
+        // Camper camps the angle where it last met the player instead of
+        // touring the whole map: go back there, hold, and check corners
+        // from that spot — a camper that wanders never finishes a fight.
+        var campKey = 'camp:' + Math.round(state.lastContact.x / 40) + ',' + Math.round(state.lastContact.y / 40);
+        var folC = followPath(state, bot, state.lastContact, 60, campKey);
+        move = folC.arrived ? {x: 0, y: 0} : folC.dir;
+        desiredAngle = folC.arrived
+          ? angleTo(bot.x, bot.y, state.lastContact.x, state.lastContact.y)
+          : angleTo(0, 0, move.x, move.y);
+        if (folC.arrived) state.peekCooldown = Math.min(state.peekCooldown, 0.6);
       } else {
         var pts = patrolTour(state, bot);
         if (state.waypointIndex >= pts.length) state.waypointIndex = 0;
@@ -1104,5 +1157,26 @@
     };
   }
 
-  P.bot = {createBot: createBot, botIntent: botIntent};
+  // PEEK-148 controls: the personality is drawn once per match and held;
+  // newMatch() drops the pick so the next createBot() draws again (call it
+  // from the title-screen start of a match), setPersonality() forces one.
+  P.bot = {
+    createBot: createBot,
+    botIntent: botIntent,
+    personalities: PERSONALITY_IDS.slice(),
+    personalityName: function (id) {
+      var k = personalityIdOf(id);
+      return k ? PERSONALITIES[k].name : null;
+    },
+    setPersonality: function (id) {
+      var k = personalityIdOf(id);
+      if (k) activePersonality = k;
+      return activePersonality;
+    },
+    currentPersonality: function () { return activePersonality; },
+    newMatch: function (rngFn) {
+      activePersonality = pickPersonality(rngFn);
+      return activePersonality;
+    }
+  };
 })(window.PEEK = window.PEEK || {});
