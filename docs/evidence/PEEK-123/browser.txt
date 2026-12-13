@@ -1,0 +1,7 @@
+844 × 390  ✓ countdown frozen  ✓ Esc resume  ✓ outside ignored  ✓ mouse resume  ✓ touch resume without fire  ✓ P resume  ✓ touch pause  ✓ restart  ✓ quit  ✓ first to five  ✓ rematch  ✓ title
+Serve the repository root and open docs/evidence/PEEK-123/menus.html.
+The test embeds index.html at 844 × 390, sends synthetic pointer, touch
+and keyboard events, and runs two complete bot matches at fixed 50 ms steps.
+No game state or scores are injected. Panels show mouse pause, touch pause,
+match end and the rematch countdown. Physical touch hardware was not tested.
+The PEEK-115 browser match regression also passed through touch play after rematch.

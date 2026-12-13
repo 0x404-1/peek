@@ -177,6 +177,49 @@
     }
   }
 
+  // Drawing and hit testing share the same logical rectangles.
+  const menuWidth = 316;
+  const menus = {
+    paused: [
+      {action: 'resume', label: 'RESUME', y: 186},
+      {action: 'restart', label: 'RESTART MATCH', y: 258},
+      {action: 'title', label: 'QUIT TO TITLE', y: 330}
+    ],
+    matchEnd: [
+      {action: 'restart', label: 'REMATCH', y: 234},
+      {action: 'title', label: 'TITLE', y: 306}
+    ]
+  };
+  const menuLeft = (c.W - menuWidth) / 2, menuHeight = 60;
+
+  function menuChoice(phase, x, y) {
+    if (x < menuLeft || x >= menuLeft + menuWidth) return;
+    return menus[phase]?.find(b => y >= b.y && y < b.y + menuHeight)?.action;
+  }
+
+  function menu(ctx, s, touch) {
+    const paused = s.phase === 'paused';
+    const won = s.score.player > s.score.bot;
+    const accent = paused || won ? mint : red;
+    box(ctx, 0, 58, c.W, c.H - 58, '#050b1399');
+    box(ctx, 282, 86, 396, 368, '#0a1929fa');
+    box(ctx, 282, 86, 396, 4, accent);
+    text(ctx, paused ? 'PAUSED' : won ? 'MATCH WON' : 'MATCH LOST',
+      480, 139, 40, paused ? white : accent);
+    if (!paused) {
+      text(ctx, s.score.player + '  –  ' + s.score.bot, 480, 193, 32);
+    }
+    menus[s.phase].forEach(({label, y}, i) => {
+      box(ctx, menuLeft, y, menuWidth, menuHeight, i ? '#22374b' : mint);
+      box(ctx, menuLeft, y + menuHeight - 4, menuWidth, 4, i ? '#44617a' : '#28a999');
+      text(ctx, label, 480, y + menuHeight/2, 21, i ? white : ink);
+    });
+    const difficulty = s.difficulty.toUpperCase();
+    const hint = paused && !touch ? 'P or Esc to resume' : difficulty + '  /  FIRST TO ' + c.winRounds;
+    text(ctx, hint, 480, paused ? 420 : 408, 16, dim);
+    if (paused && touch) buttons(ctx, s);
+  }
+
   function draw(ctx, s) {
     P.effects?.track?.(s);
     if (s.phase === 'title') return title(ctx, s.muted);
@@ -193,18 +236,13 @@
       text(ctx, Math.ceil(s.countdown), 480, 275, 78, mint);
       return;
     }
-    const match = s.phase === 'matchEnd';
-    const diff = match ? s.score.player - s.score.bot : s.player.hp - s.bot.hp;
-    const paused = s.phase === 'paused';
-    const label = paused ? 'PAUSED' : !diff ? 'DRAW' :
-      (match ? 'MATCH' : 'ROUND') + (diff > 0 ? ' WON' : ' LOST');
-    const hint = paused ? (touch ? 'Tap RESUME to continue' : 'P or Esc to resume') : match ? 'Tap or press Enter to choose a rematch' :
-      'Next round in ' + Math.ceil(s.countdown);
+    if (menus[s.phase]) return menu(ctx, s, touch);
+    const diff = s.player.hp - s.bot.hp;
+    const label = !diff ? 'DRAW' : diff > 0 ? 'ROUND WON' : 'ROUND LOST';
     box(ctx, 0, 58, 960, 421, '#050b1355');
     box(ctx, 0, 199, 960, 142, '#071321ef');
-    text(ctx, label, 480, 250, 46, paused || !diff ? white : diff > 0 ? mint : red);
-    text(ctx, hint, 480, 303, 21, dim);
-    if (paused && touch) buttons(ctx, s);
+    text(ctx, label, 480, 250, 46, !diff ? white : diff > 0 ? mint : red);
+    text(ctx, 'Next round in ' + Math.ceil(s.countdown), 480, 303, 21, dim);
   }
-  P.hud = {draw, titleChoice};
+  P.hud = {draw, titleChoice, menuChoice};
 })(window.PEEK);
