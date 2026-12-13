@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-112 frame sample</title>
+<style>
+body{margin:0;background:#09111d;color:white;font:16px monospace}
+iframe{border:0;width:960px;height:540px}
+section{display:grid;grid-template-columns:1fr 1fr}
+img{width:100%}
+</style>
+<pre>Sampling the game loop…</pre>
+<section></section>
+<iframe src="../../../index.html"></iframe>
+<script>
+const view = document.querySelector('iframe');
+const out = document.querySelector('pre');
+view.onload = () => {
+  const w = view.contentWindow;
+  const canvas = w.document.querySelector('canvas');
+  const P = w.PEEK;
+  const draw = P.hud.draw;
+  let next, now = w.performance.now(), state, lastHP = 100, lastTime;
+  let frozen = 0, hits = 0;
+  const samples = [], images = new Map();
+  P.hud.draw = (ctx,s) => {
+    draw(ctx,s);
+    state = s;
+  };
+  function frame() {
+    const start = performance.now();
+    next(now += 1000/60);
+    const cost = performance.now() - start;
+    if (state.phase === 'play') {
+      samples.push(cost);
+      if (state.player.hp < lastHP) hits++;
+      if (state.timer === lastTime && state.player.alive) frozen++;
+      lastTime = state.timer;
+      lastHP = state.player.hp;
+    }
+  }
+  function capture(label) {
+    if (!images.has(label)) images.set(label,canvas.toDataURL());
+  }
+  function run() {
+    frame();
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'KeyM'}));
+    for (let i=0; i<3800; i++) {
+      frame();
+      if (state.phase==='play') {
+        if (!state.player.alive) capture('marker');
+        else if (hits) capture('impact');
+        else if (samples.length>10) capture('aim');
+      }
+      if (state.phase==='roundEnd') {
+        capture('banner');
+        break;
+      }
+    }
+    samples.sort((a,b)=>a-b);
+    const percentile = q=>samples[Math.floor(samples.length*q)].toFixed(2);
+    out.textContent = '60 Hz synthetic clock • '+samples.length+' gameplay frames • '+hits+
+      ' player hits • '+frozen+' held frames before death\nCallback ms (excludes display) • p50 '+
+      percentile(.5)+' • p95 '+percentile(.95)+' • p99 '+percentile(.99);
+    for(const [label,src] of images) {
+      const img = document.createElement('img');
+      img.alt=label;
+      img.src=src;
+      document.querySelector('section').append(img);
+    }
+    view.hidden=true;
+  }
+  w.requestAnimationFrame = fn => {
+    if (!next) setTimeout(run,0);
+    next = fn;
+  };
+};
+</script>

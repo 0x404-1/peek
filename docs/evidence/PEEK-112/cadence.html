@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-112 live cadence</title>
+<pre>Waiting for live gameplay…</pre>
+<canvas></canvas>
+  <script src="../../../js/config.js"></script>
+  <script src="../../../js/arena.js"></script>
+  <script src="../../../js/input.js"></script>
+  <script src="../../../js/effects.js"></script>
+  <script src="../../../js/combat.js"></script>
+  <script src="../../../js/bot.js"></script>
+  <script src="../../../js/audio.js"></script>
+  <script src="../../../js/hud.js"></script>
+<script>
+// Short mode skips only the pre-game countdown. Restore native scheduling
+// before measuring the first live frame. All measured frames use native RAF.
+const short = location.search === '?short';
+let first;
+if (short) {
+  const native = window.requestAnimationFrame;
+  window.requestAnimationFrame = fn => {
+    first = () => {
+      const now = performance.now();
+      for (let i=0; i<60; i++) fn(now - (60-i)*50);
+      window.requestAnimationFrame = native;
+      fn(now);
+    };
+  };
+}
+</script>
+  <script src="../../../js/main.js"></script>
+<script>
+function sample() {
+  const w = window;
+  const draw = w.PEEK.hud.draw;
+  const times = [];
+  const limit = short ? 30 : 120;
+  w.PEEK.hud.draw = (ctx,state) => {
+    draw(ctx,state);
+    if (first || state.phase !== 'play' || times.length > limit) return;
+    times.push(performance.now());
+    if (times.length === limit+1) {
+      const ms = times[limit]-times[0];
+      document.querySelector('pre').textContent =
+        limit+' live gameplay intervals over '+ms.toFixed(1)+' ms, '+(limit*1000/ms).toFixed(1)+' fps';
+    }
+  };
+  w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+}
+sample();
+if (short) { first(); first = null; }
+</script>
