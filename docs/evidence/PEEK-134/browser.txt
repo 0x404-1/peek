@@ -1,0 +1,1 @@
+844 × 390  ✓ countdown frozen  ✓ Esc resume  ✓ outside ignored  ✓ mouse resume  ✓ touch resume without fire  ✓ P resume  ✓ touch pause  ✓ restart  ✓ restart clears stats  ✓ quit  ✓ bot totals  ✓ no shots or wins  ✓ first to five  ✓ rematch  ✓ rematch clears stats  ✓ title
