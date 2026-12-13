@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-126 canvas cost</title>
+<pre>Measuring frame and readback cost…</pre>
+<iframe width="960" height="540" src="../../../index.html"></iframe>
+<script>
+const view = document.querySelector('iframe');
+view.onload = () => {
+  const w=view.contentWindow;
+  const ctx=w.document.querySelector('canvas').getContext('2d');
+  const samples=[];
+  let next, now=w.performance.now();
+  function step() { next(now+=1000/60); }
+  function run() {
+    step();
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'KeyM'}));
+    for(let i=0;i<185;i++) step();
+    // Force pending canvas work to finish before recording each sample.
+    for(let i=0;i<180;i++) {
+      const start=performance.now();
+      step();
+      ctx.getImageData(0,0,960,540);
+      samples.push(performance.now()-start);
+    }
+    samples.sort((a,b)=>a-b);
+    const ms = q=>samples[Math.floor(q*samples.length)].toFixed(2);
+    document.querySelector('pre').textContent =
+      '180 fixed steps with full 960x540 readback. Cost in ms: p50 '+ms(.5)+
+      ', p95 '+ms(.95)+', p99 '+ms(.99)+'. Within 16.67 ms: '+
+      samples.filter(t=>t<=1000/60).length+'/180. Excludes presentation.';
+  }
+  w.requestAnimationFrame = fn => {
+    if (!next) setTimeout(run,0);
+    next=fn;
+  };
+};
+</script>
