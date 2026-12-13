@@ -1,0 +1,98 @@
+✔ tap cone, moving spray cap, recovery, reload and arena collision (3.879253ms)
+✔ wall occludes target, swept grazing hit, death once (2.796394ms)
+✔ dummy match, pause, capped frame, first to five and restart (78.046932ms)
+✔ arena exports the frozen contract surface (4.196138ms)
+✔ walls are valid rects inside the map bounds (0.858029ms)
+✔ map is 180-degree rotationally symmetric (fair duel) (1.182934ms)
+✔ spawns are at opposite ends and clear of every wall (1.324857ms)
+✔ 10-14 waypoints, reachable (>=16px from walls, inside bounds) (1.575551ms)
+✔ walls: every pair keeps a fighter-diameter gap (no double overlap) (4.234891ms)
+✔ map stays connected: a 16px fighter can walk spawn -> spawn (BFS) (61.432814ms)
+✔ waypoints: no isolated nav targets (each sees at least one other) (1.366349ms)
+✔ LOS: shutters block spawn-to-spawn; lane opens after moving (PEEK-110) (3.105087ms)
+✔ collideCircle: cannot overlap any wall or leave bounds (96.033292ms)
+✔ collideCircle mutates in place, returns same ref, no drift when resting on a wall (0.49673ms)
+✔ rayHitWall: distances, lane rays hit the shutters, maxDist respected (0.934353ms)
+✔ arena.draw works with a stub ctx (QA helper) (1.256133ms)
+✔ initial intent matches the frozen Intent shape (2.950638ms)
+✔ WASD: normalized move, diagonals included, releases to zero (0.596576ms)
+✔ R reload is a one-shot edge (endFrame) and self-expires via TTL (0.801191ms)
+✔ P / Esc / M produce edge flags, repeat-guarded, consumed once (0.874329ms)
+✔ mouse: aims at player, hold LMB fires, release stops (0.650218ms)
+✔ mouse aim works via setPlayer without per-frame player arg (0.364486ms)
+✔ twin-stick touch: both thumbs at once (move + aim + fire) (1.161063ms)
+✔ touch: aim stick below deadzone neither aims nor fires (0.334639ms)
+✔ touch: left half moves, right half aims, occupied half ignores extra finger (0.578568ms)
+✔ touch move overrides keyboard, keyboard resumes after release (0.466431ms)
+✔ stick visuals expose HUD-ready data (0.375727ms)
+✔ pointerMode transitions touch -> mouse -> touch (0.326765ms)
+✔ update() returns the live intent object (stable identity) (0.2096ms)
+✔ releaseAll clears keys/sticks/mouse (used on blur) (0.332451ms)
+✔ no pad: behaviour unchanged, padConnected false (16.198904ms)
+✔ pad connected but idle: no phantom move/fire/reload/edges (1.012792ms)
+✔ left stick: move vector, analog rescale past deadzone (0.909792ms)
+✔ right stick: aims and fires past deadzone; idle stick never clobbers aim (1.306966ms)
+✔ right trigger fires without changing aim (1.081323ms)
+✔ X / Square reload: same one-shot edge as R (edge, no repeat on hold) (0.676627ms)
+✔ Start pauses, Back/Select mutes: edges through consume*, repeat-safe (0.872428ms)
+✔ pad composes with WASD and the blend is capped at full speed (1.087412ms)
+✔ touch sticks still win over the pad (no touch behaviour change) (2.197445ms)
+✔ mouse aim/fire unaffected when the pad is idle (1.714297ms)
+✔ malformed pads are ignored or read safely (0.948472ms)
+✔ intent object identity is stable across pad frames (0.861705ms)
+✔ reset clears pad state and edges (no stuck edges) (2.209492ms)
+✔ trigger + touch aim stick together stay consistent (0.521497ms)
+✔ frozen config values match the board contract (7.11175ms)
+✔ recoil: base spread, stationary spray, moving spray, cap (2.177443ms)
+✔ recoil recovery: 0.35/s moving, 0.6/s standing still, floor at base (1.914701ms)
+✔ bullets stop at walls and cannot hit a target behind them (3.86335ms)
+✔ bot never fires without line of sight (static occluded setup) (11.677976ms)
+✖ bot fires only with LOS and never moves while firing (live loop) (38.037325ms)
+✔ scripted round ends by death (open lane duel) (20.243458ms)
+✔ scripted round ends by timeout when the bot never sees the player (42.021426ms)
+ℹ tests 52
+ℹ suites 0
+ℹ pass 51
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 528.395347
+
+✖ failing tests:
+
+test at tests/logic.test.js:169:1
+✖ bot fires only with LOS and never moves while firing (live loop) (38.037325ms)
+  AssertionError [ERR_ASSERTION]: bot fires when it legitimately has LOS (non-vacuous)
+      at TestContext.<anonymous> (/home/x/Downloads/peek-102/tests/logic.test.js:208:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+=== PEEK-114 note on the single failure above ==========================
+The failing test is PEEK-111's `bot fires only with LOS and never moves
+while firing (live loop)` in tests/logic.test.js — NOT a PEEK-114 file.
+It is a pre-existing flake: it assumed the pre-PEEK-110 open lane where
+the bot sees the player spawn instantly; since PEEK-110's lane shutters
+block spawn-to-spawn LOS, the bot must navigate to gain sight and
+sometimes does not engage within the test's 30s budget.
+
+Repro without any PEEK-114 changes (git stash of js/input.js + removal
+of PEEK-114 evidence): 3 failures across 8 runs; 1 failure across 10
+runs on a fully clean checkout. All other 51 tests pass deterministically.
+Owners of PEEK-111 (test) / PEEK-103 (bot nav) should relax or retarget
+this test to a post-weave sightline position. Flagged in the PR body.
+========================================================================
+ℹ tests 44
+ℹ pass 44
+ℹ fail 0

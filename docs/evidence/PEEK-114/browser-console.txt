@@ -1,0 +1,2 @@
+PAD-EDGE-EVIDENCE ts=0.053 reloadNow=true firing=true padConn=true
+PAD-EDGE-EVIDENCE ts=0.070 reloadNow=false firing=true padConn=true

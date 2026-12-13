@@ -29,6 +29,12 @@
  * visuals: { active, ox, oy, x, y, dx, dy, mag, radius, deadzone } and
  * PEEK.input.pointerMode ('touch' | 'mouse' | 'none').
  *
+ * Gamepad (PEEK-114): poll happens inside update() — left stick move,
+ * right stick aim + fire past deadzone, right trigger fire, X/Square
+ * reload, Start pause, Back/Select mute. PEEK.input.padConnected is a
+ * HUD flag. Touch sticks win over the pad; the pad composes with WASD;
+ * with no pad connected nothing changes at all.
+ *
  * `PEEK.input._test.*` exposes the raw handlers (logical coords) so logic
  * tests can drive input without a DOM. Not for gameplay code.
  * ========================================================================= */
@@ -44,6 +50,17 @@
   var DEADZONE = 14;       // below this a stick does nothing (logical px)
   var RELOAD_TTL = 0.25;   // seconds intent.reload stays true without endFrame()
 
+  /* Gamepad (PEEK-114), "standard" mapping:
+   *   axes 0/1  left stick  -> move (analog, rescaled past deadzone)
+   *   axes 2/3  right stick -> aim + fire past deadzone (like the touch stick)
+   *   button 7  right trigger -> fire (aim unchanged)
+   *   button 2  X / Square  -> reload (same one-shot edge as R)
+   *   button 9  Start       -> pause edge (same consume path as P/Esc)
+   *   button 8  Back/Select -> mute edge (same consume path as M)
+   * Touch sticks still win over the pad; the pad composes with WASD. */
+  var PAD_DEADZONE = 0.22; // stick deadzone (unit circle)
+  var PAD_TRIGGER = 0.5;   // right trigger counts as "held" past this
+
   var MOVE_KEYS = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1 };
   var HANDLED_KEYS = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, KeyR: 1, KeyP: 1, KeyM: 1, Escape: 1 };
 
@@ -56,7 +73,10 @@
     reloadTtl: 0,                                  // >0 while reload edge live
     pausePressed: false,
     mutePressed: false,
-    pointerMode: 'none'
+    pointerMode: 'none',
+    pad: { connected: false },                        // HUD/status flag
+    padPrev: { x: false, start: false, back: false }, // pad button edge detect
+    padOverride: null                                 // fake pad for tests/QA
   };
 
   /* Live Intent object: stable identity, read it fresh every frame. */
@@ -82,6 +102,61 @@
     if (!stick.active) return;
     stick.active = false;
     stick.dx = 0; stick.dy = 0; stick.mag = 0;
+  }
+
+  /* ------------------------- gamepad helpers (PEEK-114) ------------------ */
+
+  /* A Gamepad is usable when it exposes the "standard" mapping bits we
+   * need: 4 axes (both sticks) and 10 buttons (Start/Back at 8/9). Used
+   * for physical pads and for injected test/QA pads alike. */
+  function usablePad(p) {
+    return !!(p && p.connected !== false &&
+              p.axes && p.axes.length >= 4 &&
+              p.buttons && p.buttons.length >= 10);
+  }
+
+  /* First usable Gamepad, or null. Note: browsers only populate
+   * getGamepads() after a pad button press. */
+  function detectPad() {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+    var pads;
+    try { pads = navigator.getGamepads(); } catch (e) { return null; }
+    if (!pads) return null;
+    for (var i = 0; i < pads.length; i++) {
+      if (usablePad(pads[i])) return pads[i];
+    }
+    return null;
+  }
+
+  function padValue(b) {          // analog-safe button read
+    if (!b) return 0;
+    if (typeof b.value === 'number' && isFinite(b.value)) return b.value;
+    return b.pressed ? 1 : 0;
+  }
+
+  function padDown(b) {           // digital button read (edge inputs)
+    return padValue(b) > 0;
+  }
+
+  /* Left stick -> move vector, rescaled past the deadzone so analog
+   * precision is kept (half tilt = half speed). */
+  function padMove(pad) {
+    var ax = pad.axes[0], ay = pad.axes[1];
+    if (typeof ax !== 'number' || typeof ay !== 'number' ||
+        !isFinite(ax) || !isFinite(ay)) return { x: 0, y: 0 };
+    var m = Math.sqrt(ax * ax + ay * ay);
+    if (m <= PAD_DEADZONE) return { x: 0, y: 0 };
+    var k = (m - PAD_DEADZONE) / (1 - PAD_DEADZONE) / m;
+    return { x: ax * k, y: ay * k };
+  }
+
+  /* Right stick -> aim angle, or null while idle (never clobbers aim). */
+  function padAim(pad) {
+    var ax = pad.axes[2], ay = pad.axes[3];
+    if (typeof ax !== 'number' || typeof ay !== 'number' ||
+        !isFinite(ax) || !isFinite(ay)) return null;
+    var m = Math.sqrt(ax * ax + ay * ay);
+    return m > PAD_DEADZONE ? Math.atan2(ay, ax) : null;
   }
 
   /* ---------------- raw handlers (also used by _test hooks) ------------- */
@@ -149,6 +224,9 @@
     s.mouse.down = false;
     s.touch.move = null;
     s.touch.aim = null;
+    s.padPrev.x = false;      // pad edges release with the page
+    s.padPrev.start = false;
+    s.padPrev.back = false;
   }
 
   /* ------------------------------ main API ------------------------------ */
@@ -159,6 +237,16 @@
   function update(dt, player) {
     var p = player || s.player;
     var mv = s.touch.move;
+
+    /* pad = injected test/QA pad, else first usable physical pad.
+     * Injected pads must pass the same usability check. Everything
+     * pad-related below is a no-op when pad is null, so touch / WASD /
+     * mouse behaviour is byte-identical without one. */
+    var pad = s.padOverride;
+    if (pad && !usablePad(pad)) pad = null;
+    if (!pad) pad = detectPad();
+    s.pad.connected = !!pad;
+
     var mx = 0, my = 0;
 
     /* --- movement: touch stick wins, else WASD; normalized per contract */
@@ -172,6 +260,16 @@
       if (kx !== 0 || ky !== 0) {
         var kl = Math.sqrt(kx * kx + ky * ky);
         mx = kx / kl; my = ky / kl;
+      }
+      /* gamepad left stick composes with WASD (touch stick still wins);
+       * re-normalize only if the blend would exceed full speed */
+      if (pad) {
+        var pv = padMove(pad);
+        if (pv.x || pv.y) {
+          mx += pv.x; my += pv.y;
+          var ml = mx * mx + my * my;
+          if (ml > 1) { var inv = 1 / Math.sqrt(ml); mx *= inv; my *= inv; }
+        }
       }
     }
     intent.move.x = mx;
@@ -190,12 +288,32 @@
       }
     } else {
       resetStick(sticks.aim);
-      if (s.mouse.seen && p) {
+      var pAim = pad ? padAim(pad) : null;           // right stick aims + fires
+      if (pAim !== null) {
+        intent.aimAngle = pAim;
+        firing = true;                               // pushed past deadzone
+      } else if (s.mouse.seen && p) {
         intent.aimAngle = Math.atan2(s.mouse.y - p.y, s.mouse.x - p.x);
       }
-      firing = s.mouse.down;
+      firing = pAim !== null ? true : s.mouse.down;
     }
+    /* right trigger fires without changing aim */
+    if (pad && padValue(pad.buttons[7]) > PAD_TRIGGER) firing = true;
     intent.firing = firing;
+
+    /* --- gamepad buttons: X reload, Start pause, Back mute. Edges through
+     *     the same one-shot machinery as R / P / M (repeat-safe). --- */
+    if (pad && pad.buttons) {
+      var xd = padDown(pad.buttons[2]);
+      if (xd && !s.padPrev.x) s.reloadTtl = RELOAD_TTL;
+      s.padPrev.x = xd;
+      var sd = padDown(pad.buttons[9]);
+      if (sd && !s.padPrev.start) s.pausePressed = true;
+      s.padPrev.start = sd;
+      var bd = padDown(pad.buttons[8]);
+      if (bd && !s.padPrev.back) s.mutePressed = true;
+      s.padPrev.back = bd;
+    }
 
     /* --- reload edge: TTL expiry makes it safe even if main.js never
      *     calls endFrame(); combat ignores reload while already reloading */
@@ -372,12 +490,13 @@
     intent.move.y = 0;
   }
 
-  /* Reset per-round transient state (keys, sticks, edges, aim). */
+  /* Reset per-round transient state (keys, sticks, edges, aim, pad). */
   function reset() {
     releaseAll();
     s.pausePressed = false;
     s.mutePressed = false;
     s.reloadTtl = 0;
+    s.pad.connected = false;   // re-evaluated on the next update()
     intent.reload = false;
     intent.firing = false;
     intent.move.x = 0;
@@ -410,6 +529,7 @@
       touchMove: onTouchMove,
       touchEnd: onTouchEnd,
       releaseAll: releaseAll,
+      padFrame: function (pad) { s.padOverride = pad; }, // fake gamepad in
       state: s
     }
   };
@@ -417,7 +537,8 @@
   Object.defineProperties(api, {
     pausePressed: { get: function () { return s.pausePressed; } },
     mutePressed:  { get: function () { return s.mutePressed; } },
-    pointerMode:  { get: function () { return s.pointerMode; } }
+    pointerMode:  { get: function () { return s.pointerMode; } },
+    padConnected: { get: function () { return s.pad.connected; } }
   });
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
