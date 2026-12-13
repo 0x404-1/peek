@@ -19,9 +19,9 @@ test('tap cone, moving spray cap, recovery, reload and arena collision', () => {
   assert.ok(Math.abs(f.spread-0.1)<1e-9);
   for(let i=0;i<20;i++) tick({move,firing:true});
   assert.equal(f.spread,0.22);
-  assert.equal(shots.length,9);
+  assert.equal(shots.length,12);
   tick({move,firing:true});
-  assert.equal(shots.length,10);
+  assert.equal(shots.length,13);
   tick({move});
   assert.equal(f.spread,0.2025);
   tick({reload:true});
