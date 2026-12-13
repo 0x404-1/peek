@@ -12,11 +12,17 @@
     return choice?.level;
   }
 
-  function text(ctx, label, x, y, size, color = white, align = 'center') {
+  function text(ctx, label, x, y, size, color = white, align = 'center', outline = false) {
     ctx.font = 'bold ' + size + 'px Arial, sans-serif';
     ctx.fillStyle = color;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
+    if (outline) {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 4;
+      ctx.lineJoin = 'round';
+      ctx.strokeText(label, x, y);
+    }
     ctx.fillText(label, x, y);
   }
 
@@ -26,7 +32,7 @@
   }
 
   function title(ctx, muted) {
-    box(ctx, 0, 0, c.W, c.H, '#06101ede');
+    box(ctx, 0, 0, c.W, c.H, '#06101e');
     text(ctx, 'Stop. Aim. Fire.', 480, 78, 16, mint);
     ctx.save();
     ctx.translate(480, 166);
@@ -47,40 +53,59 @@
     }
     text(ctx, 'Left thumb move     /     Right thumb aim and fire', 480, 438, 18);
     text(ctx, 'Stop to shoot straight     /     First to 5', 480, 475, 17, dim);
-    text(ctx, 'WASD move  /  Mouse aim and fire  /  R reload  /  P pause  /  M ' + (muted ? 'unmute' : 'mute'), 480, 508, 15, dim);
+    text(ctx, 'WASD move  /  Mouse aim and fire  /  R reload  /  P pause  /  M ' + (muted ? 'unmute' : 'mute'), 480, 508, 20, dim);
   }
 
   function status(ctx, s) {
-    box(ctx, 0, 0, 960, 58, '#06101ee6');
+    const nearTop = s.phase === 'play' && Math.min(s.player.y, s.bot.y) < 76;
+    ctx.save();
+    box(ctx, 0, 0, c.W, 58, nearTop ? '#06101e66' : '#06101ee6');
     for (const team of ['player', 'bot']) {
       const left = team === 'player';
       const x = left ? 22 : 690, color = left ? mint : red;
       const hp = s[team].hp;
-      text(ctx, left ? 'YOU' : 'BOT', x, 20, 17, color, 'left');
-      text(ctx, hp + ' HP', x + 248, 20, 17, white, 'right');
+      text(ctx, left ? 'YOU' : 'BOT', x, 20, 17, color, 'left', nearTop);
+      text(ctx, hp + ' HP', x + 248, 20, 17, white, 'right', nearTop);
       box(ctx, x, 36, 248, 9, '#26374a');
       const width = 248 * hp / c.hp;
       box(ctx, left ? x : x + 248 - width, 36, width, 9, color);
       for (let i = 0; i < c.winRounds; i++) {
         box(ctx, left ? 295 + i*17 : 653 - i*17, 24, 12, 12, i < s.score[team] ? color : '#31465a');
       }
-      text(ctx, s.score[team], left ? 400 : 560, 31, 30, color);
+      text(ctx, s.score[team], left ? 400 : 560, 31, 30, color, 'center', nearTop);
     }
-    const t = Math.ceil(s.timer);
-    text(ctx, Math.floor(t/60) + ':' + String(t%60).padStart(2,'0'), 480, 31, 28, t <= 10 ? red : white);
+    if (s.phase !== 'roundEnd' && s.phase !== 'matchEnd' && s.player.alive && s.bot.alive) {
+      const t = Math.ceil(s.timer);
+      text(ctx, Math.floor(t/60) + ':' + String(t%60).padStart(2,'0'), 480, 31, 28, t <= 10 ? red : white, 'center', nearTop);
+    }
+    ctx.restore();
+    ammo(ctx, s);
+    text(ctx, s.difficulty.toUpperCase(), 18, 516, 20, white, 'left');
+    text(ctx, s.muted ? 'MUTED' : 'SOUND ON', 942, 516, 20, white, 'right');
+  }
+
+  // Each 168px slot has 36px clearance on either side for a fighter,
+  // facing indicator and camera shake. Two fighters can block at most two slots.
+  function blocksAmmo(f, center) {
+    return f.y >= 458 && Math.abs(f.x - center) < 120;
+  }
+
+  function ammo(ctx, s) {
     const p = s.player;
-    box(ctx, 342, 479, 276, 52, '#06101ee6');
+    let x = 480;
+    if (blocksAmmo(p, x) || blocksAmmo(s.bot, x)) {
+      x = blocksAmmo(p, 240) || blocksAmmo(s.bot, 240) ? 720 : 240;
+    }
+    box(ctx, x - 84, 494, 168, 38, '#06101e99');
     if (p.reloading) {
-      text(ctx, 'RELOADING', 480, 500, 18, mint);
-      box(ctx, 359, 518, 242 * (1 - p.reloading/c.reloadTime), 4, mint);
+      text(ctx, 'RELOADING', x, 508, 18, mint);
+      box(ctx, x - 74, 523, 148 * (1 - p.reloading/c.reloadTime), 4, mint);
     } else {
-      text(ctx, p.ammo + ' / ' + c.mag, 400, 506, 21, p.ammo <= 5 ? red : white);
+      text(ctx, p.ammo + ' / ' + c.mag, x - 46, 514, 19, p.ammo <= 5 ? red : white);
       for (let i = 0; i < c.mag; i++) {
-        box(ctx, 454 + i*5, 497, 3, 17, i < p.ammo ? mint : '#35495e');
+        box(ctx, x - 13 + i*3, 506, 2, 14, i < p.ammo ? mint : '#526980');
       }
     }
-    text(ctx, s.difficulty.toUpperCase(), 18, 518, 15, dim, 'left');
-    text(ctx, s.muted ? 'MUTED' : 'SOUND ON', 942, 518, 15, dim, 'right');
   }
 
   function sticks(ctx) {
@@ -216,18 +241,15 @@
     });
     const difficulty = s.difficulty.toUpperCase();
     const hint = paused && !touch ? 'P or Esc to resume' : difficulty + '  /  FIRST TO ' + c.winRounds;
-    text(ctx, hint, 480, paused ? 420 : 408, 16, dim);
+    text(ctx, hint, 480, paused ? 420 : 408, 20, dim);
     if (paused && touch) buttons(ctx, s);
   }
 
   function draw(ctx, s) {
     P.effects?.track?.(s);
     if (s.phase === 'title') return title(ctx, s.muted);
-    ctx.save();
-    const nearHud = f => f.y < 76 || (f.y > 460 && f.x > 320 && f.x < 640);
-    if (s.phase === 'play' && (nearHud(s.player) || nearHud(s.bot))) ctx.globalAlpha = .42;
+    if (s.phase === 'countdown') box(ctx, 0, 0, c.W, c.H, '#050b1380');
     status(ctx, s);
-    ctx.restore();
     const touch = touchUI && P.input?.buttons?.length;
     if (s.phase === 'play') sticks(ctx);
     if (touch && (s.phase === 'play' || s.phase === 'countdown')) buttons(ctx, s);

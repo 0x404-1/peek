@@ -176,9 +176,10 @@
       ctx.moveTo(0, 0);
       ctx.arc(0, 0, reach, -f.spread, f.spread);
       ctx.closePath();
-      ctx.fillStyle = '#55ffda20';
+      ctx.fillStyle = '#55ffda60';
       ctx.fill();
-      ctx.strokeStyle = '#55ffda80';
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#79ffe2ed';
       ctx.stroke();
     }
     ctx.fillStyle = '#08121e';
