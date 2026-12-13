@@ -224,17 +224,38 @@
     return menus[phase]?.find(b => y >= b.y && y < b.y + menuHeight)?.action;
   }
 
+  function matchStats(ctx, stats) {
+    const columns = [300, 388, 481, 583, 716];
+    ['SHOTS', 'HITS', 'ACCURACY', 'DAMAGE', 'FASTEST WIN'].forEach((label, i) => {
+      text(ctx, label, columns[i], 148, 16, dim);
+    });
+    for (const team of ['player', 'bot']) {
+      const player = team === 'player';
+      const y = player ? 176 : 204;
+      const {shots, hits, accuracy, damage, bestRound} = stats[team];
+      const best = bestRound ? 'R' + bestRound.round + ' · ' + bestRound.seconds.toFixed(1) + 's' : '—';
+      text(ctx, player ? 'YOU' : 'BOT', 186, y, 19, player ? mint : red, 'left');
+      [shots, hits, Math.round(accuracy) + '%', damage, best].forEach((value, i) => {
+        text(ctx, value, columns[i], y, 20);
+      });
+    }
+  }
+
   function menu(ctx, s, touch) {
     const paused = s.phase === 'paused';
     const won = s.score.player > s.score.bot;
     const accent = paused || won ? mint : red;
     box(ctx, 0, 58, c.W, c.H - 58, '#050b1399');
-    box(ctx, 282, 86, 396, 368, '#0a1929fa');
-    box(ctx, 282, 86, 396, 4, accent);
-    text(ctx, paused ? 'PAUSED' : won ? 'MATCH WON' : 'MATCH LOST',
-      480, 139, 40, paused ? white : accent);
-    if (!paused) {
-      text(ctx, s.score.player + '  –  ' + s.score.bot, 480, 193, 32);
+    const width = paused ? 396 : 648;
+    const left = (c.W - width) / 2;
+    box(ctx, left, 86, width, paused ? 368 : 350, '#0a1929fa');
+    box(ctx, left, 86, width, 4, accent);
+    if (paused) {
+      text(ctx, 'PAUSED', 480, 139, 40);
+    } else {
+      const score = s.score.player + ' – ' + s.score.bot;
+      text(ctx, (won ? 'MATCH WON' : 'MATCH LOST') + '   ' + score, 480, 114, 30, accent);
+      if (s.stats) matchStats(ctx, s.stats);
     }
     menus[s.phase].forEach(({label, y}, i) => {
       box(ctx, menuLeft, y, menuWidth, menuHeight, i ? '#22374b' : mint);

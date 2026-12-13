@@ -7,11 +7,24 @@
   canvas.height = c.H;
   input?.init?.(canvas);
   const spawns = arena?.SPAWNS || {player: {x: 100, y: 270}, bot: {x: 860, y: 270}};
-  const s = {phase: 'title', difficulty: 'normal', muted: false, score: {player: 0, bot: 0}};
+  const s = {phase: 'title', difficulty: 'normal', muted: false};
   const bullets = [];
   let brain, resumePhase, previous;
   const stopDuration = .034, shakeDuration = .115, aimLength = 74;
   let hitStop, shake, reveal, reloadQueued;
+
+  function teamStats() {
+    return {
+      shots: 0, hits: 0, damage: 0, bestRound: null,
+      get accuracy() { return this.shots ? 100 * this.hits / this.shots : 0; }
+    };
+  }
+
+  function resetMatch() {
+    s.score = {player: 0, bot: 0};
+    s.stats = {player: teamStats(), bot: teamStats()};
+    s.round = 0;
+  }
 
   function resetRound() {
     s.player = combat.createFighter(spawns.player, 'player');
@@ -23,9 +36,11 @@
     hitStop = shake = reveal = 0;
     reloadQueued = false;
   }
+  resetMatch();
   resetRound();
 
   function countdown() {
+    s.round++;
     resetRound();
     brain = bot?.createBot?.(s.difficulty);
     s.phase = 'countdown';
@@ -34,13 +49,13 @@
 
   function startMatch(choice) {
     s.difficulty = choice;
-    s.score = {player: 0, bot: 0};
+    resetMatch();
     countdown();
   }
 
   function returnToTitle() {
+    resetMatch();
     resetRound();
-    s.score = {player: 0, bot: 0};
     s.phase = 'title';
   }
 
@@ -84,9 +99,16 @@
     const opponent = bot?.botIntent?.(brain, s.bot, s.player, dt);
     combat.updateFighter(s.player, intent, dt, bullets, events);
     combat.updateFighter(s.bot, opponent, dt, bullets, events);
+    const playerHP = s.player.hp, botHP = s.bot.hp;
     combat.updateBullets(bullets, [s.player, s.bot], dt, events);
+    // Count HP actually lost, including a partial final hit.
+    s.stats.player.damage += botHP - s.bot.hp;
+    s.stats.bot.damage += playerHP - s.player.hp;
     for (const event of events) {
+      if (event.type === 'shot') s.stats[event.team].shots++;
       if (event.type === 'hit') {
+        // Shot events identify the shooter, hit events identify the victim.
+        s.stats[event.team === 'player' ? 'bot' : 'player'].hits++;
         hitStop = stopDuration;
         if (event.team === 'player') shake = shakeDuration;
       }
@@ -100,7 +122,13 @@
     // Resolve only after all impacts in this update, even at match point.
     s.bothDown = !s.player.alive && !s.bot.alive;
     if (!s.bothDown && s.player.hp !== s.bot.hp) {
-      s.score[s.player.hp > s.bot.hp ? 'player' : 'bot']++;
+      const winner = s.player.hp > s.bot.hp ? 'player' : 'bot';
+      s.score[winner]++;
+      const stats = s.stats[winner];
+      const seconds = c.roundTime - s.timer;
+      if (!stats.bestRound || seconds < stats.bestRound.seconds) {
+        stats.bestRound = {round: s.round, seconds};
+      }
     }
     s.phase = Math.max(s.score.player, s.score.bot) >= c.winRounds ? 'matchEnd' : 'roundEnd';
     s.countdown = 2;
