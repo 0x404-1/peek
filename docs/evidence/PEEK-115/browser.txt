@@ -1,0 +1,34 @@
+PEEK-115 • 844 × 390 • fixed 50 ms frames
+PASS letterbox
+PASS difficulty zones and outside tap
+title 0-0
+PASS title
+countdown 0-0
+PASS hard selected
+paused 0-0
+PASS pause and mute
+countdown 0-0
+play 0-0
+PASS play
+PASS fire and reload
+roundEnd 0-1
+countdown 0-1
+play 0-1
+roundEnd 0-2
+countdown 0-2
+play 0-2
+roundEnd 0-3
+countdown 0-3
+play 0-3
+roundEnd 0-4
+countdown 0-4
+play 0-4
+matchEnd 0-5
+PASS first to five
+title 0-5
+PASS back to title
+countdown 0-0
+PASS rematch resets score
+play 0-0
+PASS rematch playable
+PASS simultaneous touch movement and fire

@@ -1,0 +1,104 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-115 browser match</title>
+<style>
+body{background:#081421;color:white;font:15px monospace}
+iframe{border:0;width:844px;height:390px}
+section{display:grid;grid-template-columns:repeat(3,1fr)}
+img{width:100%;display:inline-block}
+</style>
+<section></section>
+<pre>Loading game…</pre>
+<iframe src="../../../index.html"></iframe>
+
+<script>
+const game = document.querySelector('iframe');
+const log = document.querySelector('pre');
+window.onerror = message => log.textContent += '\nFAIL ' + message;
+game.onload = () => {
+  const w = game.contentWindow, P = w.PEEK;
+  const canvas = w.document.querySelector('canvas');
+  const rect = canvas.getBoundingClientRect();
+  log.textContent = 'PEEK-115 • 844 × 390 • fixed 50 ms frames';
+  function check(condition, name) {
+    if (!condition) throw Error(name);
+    log.textContent += '\nPASS ' + name;
+  }
+  check(Math.abs(rect.width/rect.height-16/9)<.005 && rect.left>0, 'letterbox');
+  check(['easy','normal','hard'].every((level,i)=>P.hud.titleChoice(252+i*228,336)===level)
+    && !P.hud.titleChoice(100,100), 'difficulty zones and outside tap');
+  let next, state, time = w.performance.now(), last;
+  const draw = P.hud.draw;
+  const seen = new Set();
+  P.hud.draw = (ctx,s) => {
+    draw(ctx,s);
+    state = s;
+    if (last !== s.phase) {
+      last = s.phase;
+      log.textContent += '\n' + last + ' ' + s.score.player + '-' + s.score.bot;
+    }
+    if (!seen.has(last)) {
+      seen.add(last);
+      const img = document.createElement('img');
+      img.src = canvas.toDataURL();
+      document.querySelector('section').append(img);
+    }
+  };
+  function tap(x) {
+    canvas.dispatchEvent(new w.PointerEvent('pointerdown', {
+      clientX:rect.left+x*rect.width/960, clientY:rect.top+336*rect.height/540
+    }));
+  }
+  function key(code) {
+    for (const type of ['keydown','keyup']) w.dispatchEvent(new w.KeyboardEvent(type,{code}));
+  }
+  function tick() { next(time+=50); }
+  function run() {
+    tick();
+    check(state.phase==='title','title');
+    tap(708);
+    tick();
+    check(state.phase==='countdown' && state.difficulty==='hard','hard selected');
+    key('KeyP'); key('KeyM'); tick();
+    check(state.phase==='paused' && state.muted,'pause and mute');
+    key('KeyP'); tick();
+    for (let i=0; i<75 && state.phase!=='play'; i++) tick();
+    check(state.phase==='play','play');
+    canvas.dispatchEvent(new w.MouseEvent('mousedown',{clientX:420,clientY:180}));
+    tick();
+    w.dispatchEvent(new w.MouseEvent('mouseup'));
+    key('KeyR'); tick();
+    check(state.player.reloading>0,'fire and reload');
+    for (let i=0;i<14000 && state.phase!=='matchEnd';i++) tick();
+    check(seen.has('roundEnd') && state.phase==='matchEnd' &&
+      Math.max(state.score.bot,state.score.player)===5,'first to five');
+    tap(480); tick();
+    check(state.phase==='title','back to title');
+    tap(252); tick();
+    check(state.phase==='countdown' && state.difficulty==='easy' &&
+      !state.score.bot && !state.score.player,'rematch resets score');
+    for(let i=0;i<65;i++) tick();
+    check(state.phase==='play','rematch playable');
+    const before = state.player.x;
+    function touch(type, points) {
+      const changedTouches = points.map(([x,y],identifier) =>
+        new w.Touch({identifier, target:canvas, clientX:x, clientY:y}));
+      canvas.dispatchEvent(new w.TouchEvent(type,{changedTouches,cancelable:true}));
+    }
+    touch('touchstart', [[180,290],[620,290]]);
+    touch('touchmove', [[230,290],[660,270]]);
+    tick();
+    check(state.player.x>before && state.player.ammo===29 && state.player.angle<0,
+      'simultaneous touch movement and fire');
+    const img = document.createElement('img');
+    img.src = canvas.toDataURL();
+    document.querySelector('section').append(img);
+    touch('touchend', [[230,290],[660,270]]);
+  }
+  // Capture the next scheduled game callback. Only the clock is accelerated.
+  w.requestAnimationFrame = callback => {
+    if (!next) setTimeout(run,0);
+    next = callback;
+  };
+};
+</script>

@@ -1,0 +1,128 @@
+(function (P) {
+  const c = P.config;
+  const white = '#eff8ff', mint = '#57efce', red = '#ff7364';
+  const dim = '#abc0d5', ink = '#081421';
+  const choices = ['easy', 'normal', 'hard'].map((level, i) => ({
+    level, x: 147 + 228 * i, y: 302, w: 210, h: 68
+  }));
+
+  function titleChoice(x, y) {
+    const choice = choices.find(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+    if (choice) P.audio.play('click');
+    return choice?.level;
+  }
+
+  function text(ctx, label, x, y, size, color = white, align = 'center') {
+    ctx.font = 'bold ' + size + 'px Arial, sans-serif';
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x, y);
+  }
+
+  function box(ctx, x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  }
+
+  function title(ctx, muted) {
+    box(ctx, 0, 0, c.W, c.H, '#06101ede');
+    text(ctx, '1 V 1     /     BOT DUEL     /     FIRST TO FIVE', 480, 78, 16, mint);
+    ctx.save();
+    ctx.translate(480, 166);
+    ctx.transform(1, 0, -.15, 1, 0, 0);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        box(ctx, side * (219 + 19*i) - 6, -43, 12, 86, ['#57efce','#287570','#184350'][i]);
+      }
+    }
+    text(ctx, 'PEEK', 0, 8, 136);
+    ctx.restore();
+    text(ctx, 'CHOOSE DIFFICULTY', 480, 267, 18, dim);
+    for (const b of choices) {
+      const normal = b.level === 'normal';
+      box(ctx, b.x, b.y, b.w, b.h, normal ? mint : '#22374b');
+      box(ctx, b.x, b.y + b.h - 4, b.w, 4, normal ? '#28a999' : '#44617a');
+      text(ctx, b.level.toUpperCase(), b.x + b.w/2, b.y + 34, 24, normal ? ink : white);
+    }
+    text(ctx, 'WASD  Move      Mouse  Aim & fire      R  Reload      P  Pause      M  ' +
+      (muted ? 'Unmute' : 'Mute'), 480, 438, 18);
+    text(ctx, 'Touch     •     Drag left to move     /     Drag right to aim & fire', 480, 475, 17, dim);
+  }
+
+  function status(ctx, s) {
+    box(ctx, 0, 0, 960, 58, '#06101ee6');
+    for (const team of ['player', 'bot']) {
+      const left = team === 'player';
+      const x = left ? 22 : 690, color = left ? mint : red;
+      const hp = s[team].hp;
+      text(ctx, left ? 'YOU' : 'BOT', x, 20, 17, color, 'left');
+      text(ctx, hp + ' HP', x + 248, 20, 17, white, 'right');
+      box(ctx, x, 36, 248, 9, '#26374a');
+      const width = 248 * hp / c.hp;
+      box(ctx, left ? x : x + 248 - width, 36, width, 9, color);
+      for (let i = 0; i < c.winRounds; i++) {
+        box(ctx, left ? 295 + i*17 : 653 - i*17, 24, 12, 12, i < s.score[team] ? color : '#31465a');
+      }
+      text(ctx, s.score[team], left ? 400 : 560, 31, 30, color);
+    }
+    const t = Math.ceil(s.timer);
+    text(ctx, Math.floor(t/60) + ':' + String(t%60).padStart(2,'0'), 480, 31, 28, t <= 10 ? red : white);
+    const p = s.player;
+    box(ctx, 342, 479, 276, 52, '#06101ee6');
+    if (p.reloading) {
+      text(ctx, 'RELOADING', 480, 500, 18, mint);
+      box(ctx, 359, 518, 242 * (1 - p.reloading/c.reloadTime), 4, mint);
+    } else {
+      text(ctx, p.ammo + ' / ' + c.mag, 400, 506, 21, p.ammo <= 5 ? red : white);
+      for (let i = 0; i < c.mag; i++) {
+        box(ctx, 454 + i*5, 497, 3, 17, i < p.ammo ? mint : '#35495e');
+      }
+    }
+    text(ctx, s.difficulty.toUpperCase(), 18, 518, 15, dim, 'left');
+    text(ctx, s.muted ? 'MUTED' : 'SOUND ON', 942, 518, 15, dim, 'right');
+  }
+
+  function sticks(ctx) {
+    for (const stick of Object.values(P.input.sticks)) {
+      if (!stick.active) continue;
+      const k = Math.min(1, stick.radius / (stick.mag || 1));
+      ctx.beginPath();
+      ctx.arc(stick.ox, stick.oy, stick.radius, 0, 2*Math.PI);
+      ctx.strokeStyle = '#ffffff99';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(stick.ox + stick.dx*k, stick.oy + stick.dy*k, 18, 0, 2*Math.PI);
+      ctx.fillStyle = '#ffffff88';
+      ctx.fill();
+    }
+  }
+
+  function draw(ctx, s) {
+    P.effects?.track?.(s);
+    if (s.phase === 'title') return title(ctx, s.muted);
+    ctx.save();
+    const nearHud = f => f.y < 76 || (f.y > 460 && f.x > 320 && f.x < 640);
+    if (s.phase === 'play' && (nearHud(s.player) || nearHud(s.bot))) ctx.globalAlpha = .42;
+    status(ctx, s);
+    ctx.restore();
+    if (s.phase === 'play') return sticks(ctx);
+    if (s.phase === 'countdown') {
+      text(ctx, Math.ceil(s.countdown), 480, 275, 78, mint);
+      return;
+    }
+    const match = s.phase === 'matchEnd';
+    const diff = match ? s.score.player - s.score.bot : s.player.hp - s.bot.hp;
+    const paused = s.phase === 'paused';
+    const label = paused ? 'PAUSED' : !diff ? 'DRAW' :
+      (match ? 'MATCH' : 'ROUND') + (diff > 0 ? ' WON' : ' LOST');
+    const hint = paused ? 'P or Esc to resume' : match ? 'Tap or press Enter to choose a rematch' :
+      'Next round in ' + Math.ceil(s.countdown);
+    box(ctx, 0, 58, 960, 421, '#050b1355');
+    box(ctx, 0, 199, 960, 142, '#071321ef');
+    text(ctx, label, 480, 250, 46, paused || !diff ? white : diff > 0 ? mint : red);
+    text(ctx, hint, 480, 303, 21, dim);
+  }
+  P.hud = {draw, titleChoice};
+})(window.PEEK);
