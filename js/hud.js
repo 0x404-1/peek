@@ -57,7 +57,7 @@
   }
 
   function status(ctx, s) {
-    const nearTop = s.phase === 'play' && Math.min(s.player.y, s.bot.y) < 76;
+    const nearTop = (s.phase === 'play' || s.bothDown) && Math.min(s.player.y, s.bot.y) < 76;
     ctx.save();
     box(ctx, 0, 0, c.W, 58, nearTop ? '#06101e66' : '#06101ee6');
     for (const team of ['player', 'bot']) {
@@ -260,11 +260,16 @@
     }
     if (menus[s.phase]) return menu(ctx, s, touch);
     const diff = s.player.hp - s.bot.hp;
-    const label = !diff ? 'DRAW' : diff > 0 ? 'ROUND WON' : 'ROUND LOST';
+    const label = s.bothDown ? 'BOTH DOWN' : !diff ? 'DRAW' : diff > 0 ? 'ROUND WON' : 'ROUND LOST';
     box(ctx, 0, 58, 960, 421, '#050b1355');
-    box(ctx, 0, 199, 960, 142, '#071321ef');
-    text(ctx, label, 480, 250, 46, !diff ? white : diff > 0 ? mint : red);
-    text(ctx, 'Next round in ' + Math.ceil(s.countdown), 480, 303, 21, dim);
+    // Three non-overlapping bands including marker clearance. Two falls
+    // can obstruct at most two, so neither marker needs to move.
+    const center = s.bothDown ? [270, 130, 410].find(y =>
+      Math.abs(s.player.y - y) >= 70 && Math.abs(s.bot.y - y) >= 70) : 270;
+    const half = s.bothDown ? 52 : 71;
+    box(ctx, 0, center - half, 960, 2 * half, '#071321ef');
+    text(ctx, label, 480, center - 20, 46, !diff ? white : diff > 0 ? mint : red);
+    text(ctx, 'Next round in ' + Math.ceil(s.countdown), 480, center + 33, 21, dim);
   }
   P.hud = {draw, titleChoice, menuChoice};
 })(window.PEEK);

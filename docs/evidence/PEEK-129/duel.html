@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-129 paired impacts</title>
+<link rel="stylesheet" href="../../../css/style.css">
+<canvas></canvas>
+<script src="../../../js/config.js"></script>
+<script src="../../../js/arena.js"></script>
+<script src="../../../js/effects.js"></script>
+<script src="../../../js/combat.js"></script>
+<script src="../../../js/hud.js"></script>
+<script>
+// Place opponents in the open gap between the shutters. Center the spread
+// samples for equal flight times. No hit, score or phase is injected.
+const P = window.PEEK;
+P.arena = {...P.arena, SPAWNS:{player:{x:414,y:270},bot:{x:546,y:270}}};
+Math.random = () => .5;
+P.input = {intent:{aimAngle:0,firing:true},sticks:{}};
+P.bot = {botIntent:()=>({aimAngle:Math.PI,firing:true})};
+let next, now=0, ended=false;
+window.requestAnimationFrame = fn => { next=fn; };
+const draw=P.hud.draw;
+P.hud.draw=(ctx,s)=>{
+  draw(ctx,s);
+  ended = s.phase==='roundEnd';
+};
+</script>
+<script src="../../../js/main.js"></script>
+<script>
+window.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+for(let i=0;i<120 && !ended;i++) next(now+=50);
+if (!ended) throw Error('No round result');
+for(let i=0;i<12;i++) next(now+=50);
+</script>

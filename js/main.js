@@ -17,6 +17,7 @@
     s.player = combat.createFighter(spawns.player, 'player');
     s.bot = combat.createFighter(spawns.bot, 'bot');
     s.timer = c.roundTime;
+    s.bothDown = false;
     s.countdown = 3;
     bullets.length = 0;
     hitStop = shake = reveal = 0;
@@ -96,7 +97,11 @@
     s.timer = Math.max(0, s.timer - dt);
     if (s.timer > 1e-9 && s.player.alive && s.bot.alive) return;
     if (s.timer < 1e-9) s.timer = 0;
-    if (s.player.hp !== s.bot.hp) s.score[s.player.hp > s.bot.hp ? 'player' : 'bot']++;
+    // Resolve only after all impacts in this update, even at match point.
+    s.bothDown = !s.player.alive && !s.bot.alive;
+    if (!s.bothDown && s.player.hp !== s.bot.hp) {
+      s.score[s.player.hp > s.bot.hp ? 'player' : 'bot']++;
+    }
     s.phase = Math.max(s.score.player, s.score.bot) >= c.winRounds ? 'matchEnd' : 'roundEnd';
     s.countdown = 2;
     audio?.play?.('round');
@@ -393,7 +398,7 @@
     ctx.save();
     // Let the marker and burst show before the opaque end banner covers them.
     // Only the presentation changes. Scoring and round transitions use s.
-    const showFall = reveal > 0 && (s.phase === 'roundEnd' || s.phase === 'matchEnd');
+    const showFall = !s.bothDown && reveal > 0 && (s.phase === 'roundEnd' || s.phase === 'matchEnd');
     hud?.draw?.(ctx, showFall ? {...s, phase: 'play'} : s);
     ctx.restore();
   }
