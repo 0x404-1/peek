@@ -7,7 +7,24 @@
     level, x: 81 + 204 * i, y: 302, w: 186, h: 68
   }));
 
+  // PEEK-133: arena map choice, a second row under the difficulty buttons.
+  // Clicking a map switches PEEK.arena immediately and returns undefined
+  // (main.js only starts a match for difficulty levels), so both rows can
+  // coexist with zero main.js changes. Selection persists for the session.
+  const maps = P.arena && typeof P.arena.maps === 'function' ? P.arena.maps() : [];
+  let map = P.arena && typeof P.arena.mapName === 'function' ? P.arena.mapName() : maps[0];
+  const mapChoices = maps.map((name, i) => ({
+    name, x: 288 + 198 * i, y: 384, w: 186, h: 48
+  }));
+
   function titleChoice(x, y) {
+    const mb = mapChoices.find(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+    if (mb) {
+      map = mb.name;
+      if (typeof P.arena?.setMap === 'function') P.arena.setMap(map);
+      P.audio.play('click');
+      return undefined;                       // a map switch is not a match start
+    }
     const choice = choices.find(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
     if (choice) P.audio.play('click');
     return choice?.level;
@@ -53,9 +70,17 @@
       box(ctx, b.x, b.y + b.h - 4, b.w, 4, normal ? '#28a999' : expert ? red : '#44617a');
       text(ctx, b.level.toUpperCase(), b.x + b.w/2, b.y + 34, 24, normal ? ink : white);
     }
-    text(ctx, 'Left thumb move     /     Right thumb aim and fire', 480, 438, 18);
-    text(ctx, 'Stop to shoot straight     /     First to 5', 480, 475, 17, dim);
-    text(ctx, 'WASD move  /  Mouse aim and fire  /  R reload  /  P pause  /  M ' + (muted ? 'unmute' : 'mute'), 480, 508, 20, dim);
+    // PEEK-133: arena map row — selected map is lit, click to switch.
+    for (const b of mapChoices) {
+      const sel = b.name === map;
+      box(ctx, b.x, b.y, b.w, b.h, sel ? '#22374b' : '#0d1c2c');
+      box(ctx, b.x, b.y + b.h - 4, b.w, 4, sel ? mint : '#44617a');
+      text(ctx, b.name.toUpperCase(), b.x + b.w/2, b.y + 19, 19, sel ? white : dim);
+      if (sel) text(ctx, 'ACTIVE', b.x + b.w/2, b.y + 37, 11, mint);
+    }
+    text(ctx, 'Left thumb move     /     Right thumb aim and fire', 480, 448, 18);
+    text(ctx, 'Stop to shoot straight     /     First to 5', 480, 482, 17, dim);
+    text(ctx, 'WASD move  /  Mouse aim and fire  /  R reload  /  P pause  /  M ' + (muted ? 'unmute' : 'mute'), 480, 512, 20, dim);
   }
 
   function status(ctx, s) {

@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- PEEK-133 evidence: renders the title screen (map choice row) or either
+     arena. QA only — not part of the game. ?view=title|yard|hall -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: #04080f; display: grid; place-items: center; }
+  canvas { width: 960px; height: 540px; }
+</style>
+</head>
+<body>
+<canvas id="cv" width="960" height="540"></canvas>
+<script src="../../../js/config.js"></script>
+<script src="../../../js/arena.js"></script>
+<script src="../../../js/input.js"></script>
+<script>window.PEEK.audio = { play() {} };</script>
+<script src="../../../js/hud.js"></script>
+<script>
+  const view = new URLSearchParams(location.search).get('view') || 'title';
+  const ctx = document.getElementById('cv').getContext('2d');
+  if (view === 'title') {
+    window.PEEK.hud.draw(ctx, { phase: 'title', muted: false });
+  } else {
+    window.PEEK.arena.setMap(view);
+    window.PEEK.arena.draw(ctx, { waypoints: true });
+  }
+</script>
+</body>
+</html>
