@@ -74,11 +74,11 @@ test('dummy match, pause, capped frame, first to five and restart', () => {
   assert.equal(state.phase,'matchEnd');
   assert.deepEqual(state.score,{player:5,bot:0});
   enter(); enter();
-  assert.equal(state.timer,60);
+  assert.equal(state.timer,45); // PEEK-141: roundTime 60 -> 45
   assert.equal(state.score.player,0);
   assert.equal(state.bot.hp,100);
   PEEK.input.intent={};
-  for(let i=0;i<1260;i++) frame(now+=50);
+  for(let i=0;i<960;i++) frame(now+=50); // 3s countdown + 45s round -> roundEnd (PEEK-141)
   assert.equal(state.phase,'roundEnd');
   assert.equal(state.score.player,0);
 });

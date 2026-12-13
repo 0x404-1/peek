@@ -1,0 +1,18 @@
+PEEK-141 test run log
+=====================
+Date: 2026-12-13   Node: v24.22.2
+
+Full suite (node --test, repo root):
+  tests 169 / pass 169 / fail 0 / cancelled 0 / skipped 0
+  (157 pre-existing + 12 new PEEK-141 weapons-ui tests)
+
+PEEK-141 suite (docs/evidence/PEEK-141/weapons-ui.test.js):
+  tests 12 / pass 12 / fail 0
+
+roundTime 60 -> 45 (explicit ticket instruction, "B's call"):
+  legacy expectations updated deliberately, no combat numbers touched
+  (P.config.weapons profiles from PEEK-140 are byte-identical):
+  - tests/logic.test.js            frozen-config deep-equal: roundTime: 45
+  - docs/evidence/PEEK-101/combat.test.js  timer assert 45; frame-drain
+    loop 1260 -> 960 frames (3s countdown + 45s round -> roundEnd)
+  - docs/evidence/PEEK-129/mutual.test.js  timer assert 45

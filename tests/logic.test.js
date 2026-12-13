@@ -42,7 +42,7 @@ test('frozen config values match the board contract', () => {
      fireInterval: C.fireInterval, bulletSpeed: C.bulletSpeed, roundTime: C.roundTime,
      winRounds: C.winRounds},
     {W: 960, H: 540, playerSpeed: 210, botSpeed: 200, radius: 16, hp: 100, damage: 34,
-     mag: 30, reloadTime: 1.4, fireInterval: 0.13, bulletSpeed: 720, roundTime: 60, winRounds: 5});
+     mag: 30, reloadTime: 1.4, fireInterval: 0.13, bulletSpeed: 720, roundTime: 45, winRounds: 5});
 });
 
 test('recoil: base spread, stationary spray, moving spray, cap', () => {

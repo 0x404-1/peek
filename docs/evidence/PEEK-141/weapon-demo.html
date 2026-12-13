@@ -1,0 +1,139 @@
+<!doctype html>
+<!-- PEEK-141 phone QA: title weapon choice + in-match weapon HUD.
+     Loads the REAL css/style.css, js/input.js, js/hud.js, js/main.js and
+     drives them with real PointerEvent / KeyboardEvent / MouseEvent DOM
+     events. ?shot=title  -> taps and 1-6 keys select weapons, bakes title.
+     ?shot=match   -> key 3 (SMG), Enter, fire east, bakes ammo pose then
+     reload pose. 844x390 headless Chrome. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>PEEK-141 weapon UI demo</title>
+<link rel="stylesheet" href="../../../css/style.css">
+<style>html, body { touch-action: none; overscroll-behavior: none; }</style>
+</head>
+<body>
+<canvas width="960" height="540" aria-label="PEEK-141 demo"></canvas>
+<aside>Rotate for landscape play</aside>
+<script src="../../../js/config.js"></script>
+<script>
+/* PEEK-136 lesson: rAF is not reliably scheduled under headless virtual
+   time — drive main.js's loop from a setTimeout chain instead. */
+window.requestAnimationFrame = function (fn) { setTimeout(function () { fn(performance.now()); }, 16); };
+</script>
+<script src="../../../js/arena.js"></script>
+<script src="../../../js/combat.js"></script>
+<script src="../../../js/audio.js"></script>
+<script src="../../../js/effects.js"></script>
+<script src="../../../js/bot.js"></script>
+<script src="../../../js/input.js"></script>
+<script src="../../../js/hud.js"></script>
+<script src="../../../js/main.js"></script>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.querySelector('canvas');
+  var shot = /[?&]shot=(title|match)/.exec(location.search || '');
+  shot = shot ? shot[1] : 'title';
+  var bakeFilter = /[?&]bake=(ammo|reload)/.exec(location.search || '');
+  bakeFilter = bakeFilter ? bakeFilter[1] : null;
+  function log(s) { console.log('[trace] ' + s); }
+
+  function toClient(lx, ly) {           // PEEK-137 content-box model
+    var r = canvas.getBoundingClientRect();
+    var sc = Math.min(r.width / 960, r.height / 540);
+    return { x: r.left + (r.width - 960 * sc) / 2 + lx * sc,
+             y: r.top + (r.height - 540 * sc) / 2 + ly * sc };
+  }
+  function tap(lx, ly) {
+    var c = toClient(lx, ly);
+    canvas.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true,
+      cancelable: true, clientX: c.x, clientY: c.y, button: 0, pointerType: 'touch'}));
+  }
+  function key(k, code) {
+    window.dispatchEvent(new KeyboardEvent('keydown', {key: k, code: code || ''}));
+  }
+  function mouse(type, lx, ly) {
+    var c = toClient(lx, ly);
+    (type === 'move' ? window : canvas).dispatchEvent(new MouseEvent(
+      type === 'move' ? 'mousemove' : 'mouse' + type,
+      {bubbles: true, cancelable: true, clientX: c.x, clientY: c.y, button: 0}));
+  }
+  function bake(tag) {
+    var r = canvas.getBoundingClientRect();
+    log('RECT ' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' +
+      Math.round(r.width) + 'x' + Math.round(r.height));
+    var img = document.createElement('img');
+    img.src = canvas.toDataURL('image/png');
+    img.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top +
+      'px;width:' + r.width + 'px;height:' + r.height + 'px;z-index:9;pointer-events:none;';
+    document.body.appendChild(img);
+    canvas.style.visibility = 'hidden';   // only the baked frame shows
+    log('FRAME-BAKED ' + tag);
+  }
+
+  var steps = [];
+  function at(t, fn) { steps.push({t: t, fn: fn, done: false}); }
+
+  if (shot === 'title') {
+    at(0.40, function () {
+      log('TITLE weapon row visible; selection defaults to ' + PEEK.hud.weaponChoice());
+      tap(90, 480);                     // pistol button (logical coords)
+      log('TAP pistol button -> weaponChoice=' + PEEK.hud.weaponChoice());
+    });
+    at(0.90, function () {
+      key('6');                         // keyboard 1-6
+      log('KEY 6 -> weaponChoice=' + PEEK.hud.weaponChoice());
+    });
+    at(1.30, function () {
+      key('3');
+      log('KEY 3 -> weaponChoice=' + PEEK.hud.weaponChoice());
+      log('TITLE-POSE smg selected for screenshot');
+    });
+    at(1.70, function () { bake('title weapon row (smg lit)'); log('DONE title mode'); });
+  } else {
+    at(0.40, function () {
+      key('3');
+      log('KEY 3 -> weaponChoice=' + PEEK.hud.weaponChoice());
+    });
+    at(0.80, function () {
+      key('Enter');
+      log('ENTER -> match starting (difficulty easy, bot mirrors SMG; 3s countdown, play ~3.8)');
+    });
+    at(4.10, function () {
+      mouse('move', 700, 110);          // aim north-east, away from the bot (sets mouse.seen too)
+      mouse('down', 700, 110);          // fire
+      log('MOUSE-DOWN firing away from bot (phase=play)');
+    });
+    at(5.30, function () {
+      if (!bakeFilter || bakeFilter === 'ammo') bake('in-match ammo pose (SMG name + count + pips)');
+    });
+    at(5.50, function () {
+      mouse('up', 700, 110);
+      key('r', 'KeyR');                 // reload
+      log('KEY-R reload started (SMG 1.5s profile reload)');
+    });
+    at(6.30, function () {
+      if (!bakeFilter || bakeFilter === 'reload') bake('in-match reload pose (RELOADING + profile bar)');
+      log('DONE match mode');
+    });
+  }
+
+  var t0 = performance.now();
+  function tick() {
+    var ts = (performance.now() - t0) / 1000;
+    for (var i = 0; i < steps.length; i++) {
+      if (!steps[i].done && ts >= steps[i].t) {
+        steps[i].done = true;
+        try { steps[i].fn(); }
+        catch (err) { log('ERROR at t=' + ts.toFixed(2) + ': ' + err.message); }
+      }
+    }
+    setTimeout(tick, 16);
+  }
+  setTimeout(tick, 16);
+})();
+</script>
+</body>
+</html>
