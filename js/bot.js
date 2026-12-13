@@ -1,17 +1,30 @@
 (function (P) {
   'use strict';
 
-  // PEEK-103 — Dai: bot AI.
+  // PEEK-103 — Dai: bot AI. PEEK-113 — navigation fix + difficulty tuning.
   // Frozen contract (00-BOARD-AND-INTERFACES.md):
   //   createBot(difficulty) -> state
   //   botIntent(state, bot, player, dt) -> Intent {move:{x,y}, aimAngle, firing, reload}
   // The bot only ever targets through arena.lineOfSight. With no arena loaded
   // it falls back to its own wall-segment test so it can never wallhack.
+  //
+  // Navigation (PEEK-113): the bot plans on a waypoint/corner graph whose
+  // edges are circle-clear segments (arena waypoints + inflated wall
+  // corners + spawns), Dijkstra-routes to its current goal, and follows the
+  // polyline with lookahead smoothing. Planned segments keep >= radius+3
+  // centre clearance from walls, so the fighter never has to grind a wall
+  // face: no push-in/push-out vibration. A slide guard (projects out the
+  // into-wall component) covers momentary contact during engage strafes,
+  // and a 0.4s displacement watchdog forces a repath — patrol/hunt goals
+  // switch to a different waypoint — if progress ever stalls.
 
   var DIFFICULTIES = {
-    easy:   {reaction: 0.55, aimError: 0.09,  turnRate: 3.2, burst: 0.34, strafeTime: [0.7, 1.1]},
-    normal: {reaction: 0.38, aimError: 0.055, turnRate: 4.2, burst: 0.42, strafeTime: [0.55, 0.95]},
-    hard:   {reaction: 0.25, aimError: 0.03,  turnRate: 5.5, burst: 0.5,  strafeTime: [0.45, 0.8]}
+    // PEEK-113 tuning: Easy stays beatable but (with working navigation)
+    // actually engages; Normal softened a touch from PEEK-103 (playtest:
+    // B lost on Normal); Hard clearly stronger again.
+    easy:   {reaction: 0.55, aimError: 0.11,  turnRate: 2.8, burst: 0.32, strafeTime: [0.8, 1.2],  lead: 0.25, settleFloor: 0.6,  initialStrafe: 0.32},
+    normal: {reaction: 0.4,  aimError: 0.06,  turnRate: 3.6, burst: 0.4,  strafeTime: [0.65, 1.05], lead: 0.5,  settleFloor: 0.4,  initialStrafe: 0.3},
+    hard:   {reaction: 0.18, aimError: 0.025, turnRate: 5.6, burst: 0.5,  strafeTime: [0.45, 0.8],  lead: 0.55, settleFloor: 0.35, initialStrafe: 0.15}
   };
 
   var MEMORY_TIME = 2.0;      // s, remembers last seen position this long
@@ -19,6 +32,8 @@
   var LOW_AMMO = 6;           // retreat/reload when ammo at or below this
   var BULLET_SPEED_FALLBACK = 720;
   var LEAD_FACTOR = 0.5;      // partial target lead while engaging
+  var STUCK_WINDOW = 0.4;     // s of <18% expected progress => repath
+  var STUCK_MIN_PROGRESS = 0.18;
 
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
   function len(x, y) { return Math.sqrt(x * x + y * y) || 0; }
@@ -32,7 +47,6 @@
     while (a < -Math.PI) a += Math.PI * 2;
     return a;
   }
-  // Turn `current` toward `desired` by at most maxStep — no instant 180 aim.
   function turnToward(current, desired, maxStep) {
     var d = wrapAngle(desired - current);
     if (d > maxStep) d = maxStep;
@@ -49,10 +63,13 @@
   function config() { return P.config || {}; }
   function magSize() { return config().mag || 30; }
   function radius() { return config().radius || 16; }
+  function bounds() {
+    var c = config();
+    return {W: c.W || 960, H: c.H || 540};
+  }
 
   // --- Line of sight: arena's test if present, else wall segments. ---
   function segHitsRect(ax, ay, bx, by, w) {
-    // Slab test; touching an edge counts as blocked only strictly inside.
     var dx = bx - ax, dy = by - ay, tmin = 0, tmax = 1;
     if (Math.abs(dx) < 1e-9) {
       if (ax <= w.x || ax >= w.x + w.w) return false;
@@ -82,7 +99,8 @@
     return true;
   }
 
-  // --- Geometry helpers against arena.WALLS (read-only). ---
+  // --- Circle-clear geometry for navigation (centre must stay `pad` from
+  // every wall rect and `radius` inside the bounds). ---
   function pointInWall(x, y, pad) {
     var ws = walls();
     for (var i = 0; i < ws.length; i++) {
@@ -91,15 +109,60 @@
     }
     return false;
   }
-  function probeFree(x, y) {
-    var c = config(), W = c.W || 960, H = c.H || 540, r = radius();
-    if (x < r || y < r || x > W - r || y > H - r) return false;
-    return !pointInWall(x, y, r + 2);
+  function navPointFree(x, y, pad) {
+    var b = bounds(), r = radius();
+    if (x < r || y < r || x > b.W - r || y > b.H - r) return false;
+    return !pointInWall(x, y, pad);
   }
-  // Rotate a direction until its probe point is inside the arena and clear
-  // of walls, preferring the candidate closest to the original direction.
-  // (Keeps the bot out of map corners, where 'away from wall' can point
-  // straight into the bounds on both axes.)
+  function segClear(ax, ay, bx, by, pad) {
+    if (!navPointFree(bx, by, pad)) return false;
+    var ws = walls();
+    for (var i = 0; i < ws.length; i++) {
+      var w = ws[i];
+      var ew = {x: w.x - pad, y: w.y - pad, w: w.w + pad * 2, h: w.h + pad * 2};
+      if (segHitsRect(ax, ay, bx, by, ew)) return false;
+    }
+    return true;
+  }
+  function closestPointOnWall(bot, w) {
+    return {x: clamp(bot.x, w.x, w.x + w.w), y: clamp(bot.y, w.y, w.y + w.h)};
+  }
+  function nearestWallInfo(bot) {
+    var ws = walls(), best = null, bestD = Infinity;
+    for (var i = 0; i < ws.length; i++) {
+      var cp = closestPointOnWall(bot, ws[i]);
+      var d = dist(bot.x, bot.y, cp.x, cp.y);
+      if (d < bestD) { bestD = d; best = {cp: cp, w: ws[i], d: d}; }
+    }
+    return best;
+  }
+  // Slide guard: if the next step would enter a wall (or leave the bounds),
+  // remove the into-wall/out-of-bounds component instead of pushing in and
+  // letting collision push back — that projection is what killed the
+  // push-in/push-out vibration. Returns a normalized direction (possibly
+  // zero when fully blocked head-on).
+  function slideGuard(bot, dir) {
+    if (!dir.x && !dir.y) return {x: 0, y: 0};
+    var r = radius(), b = bounds();
+    var d = {x: dir.x, y: dir.y};
+    var probe = {x: bot.x + d.x * (r + 2), y: bot.y + d.y * (r + 2)};
+    if (probe.x < r + 1 && d.x < 0) d.x = 0;
+    if (probe.x > b.W - r - 1 && d.x > 0) d.x = 0;
+    if (probe.y < r + 1 && d.y < 0) d.y = 0;
+    if (probe.y > b.H - r - 1 && d.y > 0) d.y = 0;
+    if (pointInWall(probe.x, probe.y, r + 1)) {
+      var info = nearestWallInfo(bot);
+      if (info) {
+        var n = norm(bot.x - info.cp.x, bot.y - info.cp.y);
+        if (!n.x && !n.y && info.w) {
+          n = norm(bot.x - (info.w.x + info.w.w / 2), bot.y - (info.w.y + info.w.h / 2));
+        }
+        var comp = d.x * n.x + d.y * n.y;
+        if (comp < 0) { d.x -= n.x * comp; d.y -= n.y * comp; }
+      }
+    }
+    return norm(d.x, d.y);
+  }
   function pickFreeDir(bot, dir) {
     var probeDist = radius() + 18;
     var steps = [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, 3 * Math.PI / 4, -3 * Math.PI / 4, Math.PI];
@@ -107,67 +170,179 @@
     for (var i = 0; i < steps.length; i++) {
       var ca = Math.cos(steps[i]), sa = Math.sin(steps[i]);
       var rx = dir.x * ca - dir.y * sa, ry = dir.x * sa + dir.y * ca;
-      if (!probeFree(bot.x + rx * probeDist, bot.y + ry * probeDist)) continue;
+      if (!navPointFree(bot.x + rx * probeDist, bot.y + ry * probeDist, radius() + 2)) continue;
       var score = rx * dir.x + ry * dir.y;
       if (score > bestScore) { bestScore = score; best = {x: rx, y: ry}; }
     }
     return best || {x: -dir.x, y: -dir.y};
   }
-  // Deflect a desired direction whose probe point would enter a wall.
-  function steer(bot, dir) {
-    if (!dir.x && !dir.y) return dir;
-    var probeDist = radius() + 16;
-    var px = bot.x + dir.x * probeDist, py = bot.y + dir.y * probeDist;
-    if (probeFree(px, py)) return dir;
-    var best = null, bestScore = -Infinity;
-    var signs = [1, -1];
-    for (var s = 0; s < 2; s++) {
-      for (var i = 1; i <= 3; i++) {
-        var ang = signs[s] * i * (Math.PI / 6); // up to 90 degrees either way
-        var ca = Math.cos(ang), sa = Math.sin(ang);
-        var rx = dir.x * ca - dir.y * sa, ry = dir.x * sa + dir.y * ca;
-        var qx = bot.x + rx * probeDist, qy = bot.y + ry * probeDist;
-        if (!probeFree(qx, qy)) continue;
-        var score = rx * dir.x + ry * dir.y;
-        if (score > bestScore) { bestScore = score; best = {x: rx, y: ry}; }
-      }
-    }
-    return best || {x: -dir.y, y: dir.x}; // last resort: slide sideways
-  }
   function awayFromNearestWall(bot) {
-    var ws = walls(), best = null, bestD = Infinity;
-    for (var i = 0; i < ws.length; i++) {
-      var w = ws[i];
-      var cx = clamp(bot.x, w.x, w.x + w.w), cy = clamp(bot.y, w.y, w.y + w.h);
-      var d = dist(bot.x, bot.y, cx, cy);
-      if (d < bestD) { bestD = d; best = {x: cx, y: cy, w: w}; }
-    }
-    if (!best) return {x: 0, y: 0};
-    var v = norm(bot.x - best.x, bot.y - best.y);
-    if (!v.x && !v.y) v = norm(bot.x - (best.w.x + best.w.w / 2), bot.y - (best.w.y + best.w.h / 2));
+    var info = nearestWallInfo(bot);
+    if (!info) return {x: 0, y: 0};
+    var v = norm(bot.x - info.cp.x, bot.y - info.cp.y);
+    if (!v.x && !v.y) v = norm(bot.x - (info.w.x + info.w.w / 2), bot.y - (info.w.y + info.w.h / 2));
     return v;
   }
 
   function patrolPoints(bot) {
     var a = arena();
     if (a && a.WAYPOINTS && a.WAYPOINTS.length) return a.WAYPOINTS;
-    var c = config(), W = c.W || 960, H = c.H || 540;
+    var b = bounds();
     var pts = [
-      {x: 90, y: 90}, {x: W - 90, y: 90}, {x: W - 90, y: H - 90},
-      {x: 90, y: H - 90}, {x: W / 2, y: 90}, {x: W / 2, y: H - 90},
-      {x: 90, y: H / 2}, {x: W - 90, y: H / 2}
-    ].filter(function (p) { return probeFree(p.x, p.y); });
+      {x: 90, y: 90}, {x: b.W - 90, y: 90}, {x: b.W - 90, y: b.H - 90},
+      {x: 90, y: b.H - 90}, {x: b.W / 2, y: 90}, {x: b.W / 2, y: b.H - 90},
+      {x: 90, y: b.H / 2}, {x: b.W - 90, y: b.H / 2}
+    ].filter(function (p) { return navPointFree(p.x, p.y, radius() + 2); });
     return pts.length ? pts : [{x: bot.x, y: bot.y}];
   }
 
-  // Pick a cover edge to peek: a wall corner, a hidden spot tucked behind the
-  // wall face near it, and an exposed spot just past the corner. Uses only
-  // static map geometry — never the player's position (no wallhack).
+  // --- Navigation graph: arena waypoints + spawns + corner nodes offset
+  // diagonally past every wall corner. Edges are circle-clear segments
+  // (centre keeps radius+3 from walls). Built once per static layout. ---
+  function buildGraph(state) {
+    var key = walls().map(function (w) { return w.x + ',' + w.y + ',' + w.w + ',' + w.h; }).join(';') +
+      '|' + patrolPoints({x: 0, y: 0}).map(function (p) { return p.x + ',' + p.y; }).join(';');
+    if (state.graph && state.graphKey === key) return state.graph;
+    var r = radius(), pad = r + 3;
+    var nodes = [];
+    var seenPt = {};
+    function addNode(x, y) {
+      var k = Math.round(x) + ',' + Math.round(y);
+      if (seenPt[k]) return;
+      if (!navPointFree(x, y, r + 2)) return;
+      seenPt[k] = 1;
+      nodes.push({x: x, y: y});
+    }
+    var pts = patrolPoints({x: 0, y: 0});
+    for (var i = 0; i < pts.length; i++) addNode(pts[i].x, pts[i].y);
+    var a = arena();
+    if (a && a.SPAWNS) {
+      if (a.SPAWNS.bot) addNode(a.SPAWNS.bot.x, a.SPAWNS.bot.y);
+      if (a.SPAWNS.player) addNode(a.SPAWNS.player.x, a.SPAWNS.player.y);
+    }
+    var ws = walls();
+    for (var j = 0; j < ws.length; j++) {
+      var w = ws[j], o = r + 4;
+      addNode(w.x - o, w.y - o);
+      addNode(w.x + w.w + o, w.y - o);
+      addNode(w.x - o, w.y + w.h + o);
+      addNode(w.x + w.w + o, w.y + w.h + o);
+    }
+    var adj = [];
+    for (var a0 = 0; a0 < nodes.length; a0++) adj.push([]);
+    for (var u = 0; u < nodes.length; u++) {
+      for (var v = u + 1; v < nodes.length; v++) {
+        var d = dist(nodes[u].x, nodes[u].y, nodes[v].x, nodes[v].y);
+        if (d > 340) continue;
+        if (segClear(nodes[u].x, nodes[u].y, nodes[v].x, nodes[v].y, pad)) {
+          adj[u].push({to: v, w: d});
+          adj[v].push({to: u, w: d});
+        }
+      }
+    }
+    state.graph = {nodes: nodes, adj: adj};
+    state.graphKey = key;
+    return state.graph;
+  }
+
+  // Dijkstra from bot to goal over graph (+ bot/goal as virtual nodes).
+  // Returns {points:[...], length} or null when no clear route exists.
+  function planTo(state, bot, goal) {
+    var r = radius(), padEdge = r + 3, padConn = r - 1;
+    if (segClear(bot.x, bot.y, goal.x, goal.y, padEdge)) {
+      return {points: [{x: goal.x, y: goal.y}], length: dist(bot.x, bot.y, goal.x, goal.y)};
+    }
+    var g = buildGraph(state), nodes = g.nodes, adj = g.adj, n = nodes.length;
+    var SRC = n, DST = n + 1, N = n + 2;
+    var distArr = new Array(N).fill(Infinity);
+    var prev = new Array(N).fill(-1);
+    var done = new Array(N).fill(false);
+    distArr[SRC] = 0;
+    function neighbors(idx) {
+      var out = [];
+      var from = idx === SRC ? bot : idx === DST ? goal : nodes[idx];
+      var toGoalPad = padConn;
+      if (idx === SRC) {
+        for (var i = 0; i < n; i++) {
+          if (segClearEdges(bot.x, bot.y, nodes[i].x, nodes[i].y)) out.push({to: i, w: dist(from.x, from.y, nodes[i].x, nodes[i].y)});
+        }
+        if (segClear(bot.x, bot.y, goal.x, goal.y, padConn)) out.push({to: DST, w: dist(from.x, from.y, goal.x, goal.y)});
+      } else {
+        var list = adj[idx] || [];
+        for (var k = 0; k < list.length; k++) out.push(list[k]);
+        if (segClear(from.x, from.y, goal.x, goal.y, toGoalPad)) out.push({to: DST, w: dist(from.x, from.y, goal.x, goal.y)});
+      }
+      return out;
+    }
+    function segClearEdges(ax, ay, bx, by) {
+      // Bot connection: bot may legitimately sit at exactly radius from a
+      // wall, so connect with a hair less padding than graph edges.
+      return segClear(ax, ay, bx, by, padConn);
+    }
+    for (var iter = 0; iter < N; iter++) {
+      var u = -1, best = Infinity;
+      for (var i2 = 0; i2 < N; i2++) {
+        if (!done[i2] && distArr[i2] < best) { best = distArr[i2]; u = i2; }
+      }
+      if (u < 0 || u === DST) { if (u === DST) break; else break; }
+      done[u] = true;
+      var nbrs = neighbors(u);
+      for (var e = 0; e < nbrs.length; e++) {
+        var nd = distArr[u] + nbrs[e].w;
+        if (nd < distArr[nbrs[e].to]) { distArr[nbrs[e].to] = nd; prev[nbrs[e].to] = u; }
+      }
+    }
+    if (!isFinite(distArr[DST])) return null;
+    var points = [], cur = DST;
+    while (cur !== -1 && cur !== SRC) {
+      points.unshift(cur === DST ? {x: goal.x, y: goal.y} : {x: nodes[cur].x, y: nodes[cur].y});
+      cur = prev[cur];
+    }
+    return {points: points, length: distArr[DST]};
+  }
+
+  // Cached per-goal path following with lookahead smoothing. goalKey must
+  // change when the goal does; stuck handling clears state.path to force
+  // a replan. Returns {dir, arrived}.
+  function followPath(state, bot, goal, arriveR, goalKey) {
+    if (!state.path || state.path.key !== goalKey) {
+      var plan = planTo(state, bot, goal);
+      state.path = {key: goalKey, pts: plan ? plan.points : null, idx: 0};
+    }
+    var pts = state.path.pts;
+    if (!pts || !pts.length) {
+      return {dir: slideGuard(bot, norm(goal.x - bot.x, goal.y - bot.y)), arrived: false, noPath: true};
+    }
+    var idx = state.path.idx;
+    var last = pts.length - 1;
+    while (idx < last && dist(bot.x, bot.y, pts[idx].x, pts[idx].y) < 16) idx++;
+    state.path.idx = idx;
+    if (idx === last && dist(bot.x, bot.y, pts[last].x, pts[last].y) < arriveR) {
+      return {dir: {x: 0, y: 0}, arrived: true};
+    }
+    // Lookahead: furthest reachable path point within a few hops whose
+    // segment is circle-clear — cuts corners instead of zig-zagging.
+    var targetIdx = idx;
+    var lim = Math.min(last, idx + 4);
+    for (var j = lim; j > idx; j--) {
+      if (segClear(bot.x, bot.y, pts[j].x, pts[j].y, radius() + 1)) { targetIdx = j; break; }
+    }
+    var tp = pts[targetIdx];
+    var dir = norm(tp.x - bot.x, tp.y - bot.y);
+    return {dir: slideGuard(bot, dir), arrived: false};
+  }
+  function invalidatePath(state) { state.path = null; }
+
+  // Pick a cover edge to peek: a wall corner, a hidden spot tucked behind
+  // the wall face near it, and an exposed spot just past the corner.
+  // PEEK-113: candidates are ranked by Euclidean distance, then the best
+  // few are validated with a real graph path to the hidden spot and a
+  // circle-clear hidden->exposed segment; unreachable spots are skipped.
   function pickPeekSpot(state, bot) {
     var ws = walls();
     if (!ws.length) return null;
     var r = radius(), faceOff = r + 14, tuck = 26, out = 34;
-    var best = null, bestScore = Infinity;
+    var cands = [];
     for (var i = 0; i < ws.length; i++) {
       var w = ws[i];
       var corners = [
@@ -182,21 +357,27 @@
       ];
       for (var j = 0; j < corners.length; j++) {
         var cn = corners[j];
-        var inLen = Math.hypot(cn.ix, cn.iy) || 1;
-        var ix = cn.ix / inLen, iy = cn.iy / inLen;
-        var hidden = {x: cn.x + cn.ox * faceOff + ix * tuck, y: cn.y + cn.oy * faceOff + iy * tuck};
-        var exposed = {x: cn.x + cn.ox * faceOff - ix * out, y: cn.y + cn.oy * faceOff - iy * out};
-        if (!probeFree(hidden.x, hidden.y) || !probeFree(exposed.x, exposed.y)) continue;
-        // Prefer spots reachable from the bot's current side of the wall face.
+        var hidden = {x: cn.x + cn.ox * faceOff + cn.ix * tuck, y: cn.y + cn.oy * faceOff + cn.iy * tuck};
+        var exposed = {x: cn.x + cn.ox * faceOff - cn.ix * out, y: cn.y + cn.oy * faceOff - cn.iy * out};
+        if (!navPointFree(hidden.x, hidden.y, r + 2) || !navPointFree(exposed.x, exposed.y, r + 2)) continue;
+        if (!segClear(hidden.x, hidden.y, exposed.x, exposed.y, r + 1)) continue;
         var faceSign = (bot.x - cn.x) * cn.ox + (bot.y - cn.y) * cn.oy;
         var score = dist(bot.x, bot.y, hidden.x, hidden.y) + (faceSign < 0 ? 400 : 0);
-        if (score < bestScore) {
-          bestScore = score;
-          best = {hidden: hidden, exposed: exposed, faceAngle: Math.atan2(-iy, -ix), corner: {x: cn.x, y: cn.y}};
-        }
+        cands.push({hidden: hidden, exposed: exposed, faceAngle: Math.atan2(-cn.iy, -cn.ix), corner: {x: cn.x, y: cn.y}, score: score});
       }
     }
-    return best;
+    cands.sort(function (a, b) { return a.score - b.score; });
+    var best = null, bestLen = Infinity;
+    var tries = Math.min(cands.length, 8);
+    for (var k = 0; k < tries; k++) {
+      var plan = planTo(state, bot, cands[k].hidden);
+      if (plan && plan.length < bestLen) { bestLen = plan.length; best = cands[k]; }
+    }
+    if (best) {
+      best.planLength = bestLen;
+      return best;
+    }
+    return null;
   }
 
   function createBot(difficulty, options) {
@@ -208,6 +389,8 @@
       reactionTime: p.reaction,
       aimErrorBase: p.aimError,
       turnRate: p.turnRate,
+      leadFactor: (p.lead !== undefined ? p.lead : LEAD_FACTOR),
+      settleFloor: (p.settleFloor !== undefined ? p.settleFloor : 0.35),
       rng: (options && typeof options.rng === 'function') ? options.rng : Math.random,
       mode: 'patrol',          // patrol | hunt | peek | engage | retreat
       peekPhase: null,         // approach | pause | out | in
@@ -233,6 +416,12 @@
       unstuckTimer: 0,
       unstuckDir: {x: 0, y: 0},
       prevMove: {x: 0, y: 0},
+      posHist: [],             // {t,x,y} ring for the stuck watchdog
+      lastStuckAt: -10,
+      huntStuckCount: 0,
+      path: null,
+      graph: null,
+      graphKey: null,
       time: 0
     };
   }
@@ -241,18 +430,17 @@
     state.aimBias = (state.rng() * 2 - 1) * state.aimErrorBase;
   }
   function aimErrorScale(state) {
-    // Standing still settles the aim: 1.0 -> 0.35 over ~0.8s.
     var t = clamp(state.stillTime / 0.8, 0, 1);
-    return 1 - 0.65 * t;
+    var fl = (state.settleFloor !== undefined ? state.settleFloor : 0.35);
+    return 1 - (1 - fl) * t;
   }
   function startStrafe(state, initial) {
     state.engagePhase = 'strafe';
     var lo = DIFFICULTIES[state.difficulty].strafeTime[0];
     var hi = DIFFICULTIES[state.difficulty].strafeTime[1];
-    // On first contact a short strafe: the bot settles and fires its first
-    // burst just after the reaction delay instead of dancing away first.
-    state.engageTimer = initial ? 0.28 + state.rng() * 0.15 : lo + state.rng() * (hi - lo);
-    if (state.rng() < 0.45) state.strafeDir = -state.strafeDir; // sometimes reverse
+    var init = DIFFICULTIES[state.difficulty].initialStrafe;
+    state.engageTimer = initial ? (init !== undefined ? init : 0.28) + state.rng() * 0.15 : lo + state.rng() * (hi - lo);
+    if (state.rng() < 0.45) state.strafeDir = -state.strafeDir;
   }
   function startBurst(state) {
     state.engagePhase = 'fire';
@@ -261,11 +449,13 @@
   }
   function startPeek(state, bot) {
     var spot = pickPeekSpot(state, bot);
-    if (!spot) return false;
+    if (!spot) { state.peekCooldown = 0.8; return false; }
     state.mode = 'peek';
     state.peekPhase = 'approach';
     state.peekSpot = spot;
-    state.peekTimer = 3.5; // give up on an unreachable edge instead of grinding
+    invalidatePath(state);
+    var speed = config().botSpeed || 200;
+    state.peekTimer = clamp((spot.planLength || 300) / speed + 1.5, 2.5, 6);
     return true;
   }
   function endPeek(state) {
@@ -273,6 +463,51 @@
     state.peekPhase = null;
     state.peekSpot = null;
     state.peekCooldown = 2.5 + state.rng() * 2.5;
+    invalidatePath(state);
+  }
+  // Patrol order: a greedy nearest-neighbour tour over the waypoint list
+  // (arena.WAYPOINTS array order jumps across the map; following it
+  // verbatim made the bot re-cross the whole arena between nearby
+  // points and delayed reaching the far side). Built once per state.
+  function patrolTour(state, bot) {
+    var pts = patrolPoints(bot);
+    if (state.tour && state.tourPts === pts) return pts;
+    var order = [], used = [], cur = 0, bestD = Infinity;
+    for (var i = 0; i < pts.length; i++) {
+      used.push(false);
+      var d0 = dist(bot.x, bot.y, pts[i].x, pts[i].y);
+      if (d0 < bestD) { bestD = d0; cur = i; }
+    }
+    for (var k = 0; k < pts.length; k++) {
+      order.push(cur); used[cur] = true;
+      var bd = Infinity, nxt = -1;
+      for (var j = 0; j < pts.length; j++) {
+        if (used[j]) continue;
+        var dj = dist(pts[cur].x, pts[cur].y, pts[j].x, pts[j].y);
+        if (dj < bd) { bd = dj; nxt = j; }
+      }
+      if (nxt < 0) break;
+      cur = nxt;
+    }
+    state.tour = order;
+    state.tourPts = pts;
+    state.tourPos = 0;
+    state.waypointIndex = order[0];
+    invalidatePath(state);
+    return pts;
+  }
+  // Repath to a *different* patrol waypoint (used on stuck and after a
+  // failed peek) so the bot never retries the exact route that jammed.
+  function chooseDifferentWaypoint(state, bot) {
+    var pts = patrolPoints(bot);
+    if (!pts.length) return;
+    patrolTour(state, bot);
+    if (state.tour.length > 1) {
+      var step = 1 + Math.floor(state.rng() * (state.tour.length - 1));
+      state.tourPos = (state.tourPos + step) % state.tour.length;
+      state.waypointIndex = state.tour[state.tourPos];
+    }
+    invalidatePath(state);
   }
 
   function botIntent(state, bot, player, dt) {
@@ -283,6 +518,8 @@
     if (state.angle === null || state.angle === undefined) {
       state.angle = (typeof bot.angle === 'number') ? bot.angle : Math.PI;
     }
+    if (!state.posHist) state.posHist = [];
+    if (state.lastStuckAt === undefined) state.lastStuckAt = -10;
 
     // --- Perception: live target only through line of sight. ---
     var playerAlive = !!player && player.alive !== false && !(player.hp !== undefined && player.hp <= 0);
@@ -293,15 +530,17 @@
 
     if (seen) {
       if (!wasSeen) {
-        // New acquisition. A glimpse within the last half-second of memory
-        // shortens the delay; a fresh target gets the full reaction time.
-        var recent = state.memoryTimer > MEMORY_TIME - 0.5;
-        state.reactionTimer = state.reactionTime * (recent ? 0.5 : 1);
+        // Flickering LOS at a corner (seen again within the 2s memory)
+        // must not restart the full reaction delay every glimpse.
+        var recent = state.memoryTimer > 0;
+        state.reactionTimer = state.reactionTime * (recent ? 0.4 : 1);
         sampleAimBias(state);
+        state.huntStuckCount = 0;
         if (state.mode === 'patrol' || state.mode === 'hunt' || state.mode === 'peek') {
           state.mode = 'engage';
           state.peekPhase = null;
           state.peekSpot = null;
+          invalidatePath(state);
           startStrafe(state, true);
         }
       }
@@ -313,33 +552,65 @@
         state.lastSeen = null;
         if (state.mode === 'hunt' || state.mode === 'engage') {
           state.mode = 'patrol';
+          invalidatePath(state);
         }
       }
     }
     if (state.reactionTimer > 0) state.reactionTimer = Math.max(0, state.reactionTimer - dt);
 
-    // --- Stillness (aim settles while standing still) and stuck detection. ---
-    var moved = (state.lastX === null) ? 0 : dist(bot.x, bot.y, state.lastX, state.lastY);
+    // --- Stillness + stuck watchdog (0.4s window, fires within 0.5s). ---
     var wanted = len(state.prevMove.x, state.prevMove.y);
-    if (dt > 0 && moved / dt < 12 && wanted < 0.1) state.stillTime += dt;
-    else if (wanted >= 0.1 || moved / dt >= 12) state.stillTime = 0;
-    var expectedMove = (config().botSpeed || 200) * dt;
-    if (dt > 0 && wanted > 0.3 && moved < expectedMove * 0.25) state.stuckTimer += dt;
-    else state.stuckTimer = 0;
+    state.posHist.push({t: state.time, x: bot.x, y: bot.y});
+    while (state.posHist.length && state.posHist[0].t < state.time - STUCK_WINDOW - 0.05) state.posHist.shift();
+    var movedRecent = (state.lastX === null || state.lastX === undefined || !state.posHist.length)
+      ? 0 : dist(bot.x, bot.y, state.posHist[0].x, state.posHist[0].y);
+    // Odometer (summed per-frame displacement) over the same window:
+    // legit direction reversals at waypoints travel far but net-displace
+    // little, and must not false-trigger the watchdog.
+    var odoRecent = 0;
+    for (var hi2 = 1; hi2 < state.posHist.length; hi2++) {
+      odoRecent += dist(state.posHist[hi2].x, state.posHist[hi2].y, state.posHist[hi2 - 1].x, state.posHist[hi2 - 1].y);
+    }
+    if (dt > 0 && wanted < 0.1 && movedRecent / Math.max(dt, 1e-6) < 12) state.stillTime += dt;
+    else if (wanted >= 0.1) state.stillTime = 0;
+
+    var speed = config().botSpeed || 200;
+    var histSpan = state.posHist.length ? (state.time - state.posHist[0].t) : 0;
+    var expectedProgress = speed * histSpan;
+    var stuckNow = dt > 0 && histSpan >= STUCK_WINDOW * 0.8 && wanted > 0.3 &&
+      odoRecent < expectedProgress * STUCK_MIN_PROGRESS &&
+      (state.time - state.lastStuckAt) > 0.6;
     state.lastX = bot.x; state.lastY = bot.y;
     if (state.unstuckTimer > 0) state.unstuckTimer = Math.max(0, state.unstuckTimer - dt);
-    if (state.stuckTimer > 0.45 && state.unstuckTimer <= 0) {
-      // Grinding on a wall: back off along the wall normal plus a tangent,
-      // alternating sides, long enough to clear the corner/face.
+
+    if (stuckNow) {
+      state.lastStuckAt = state.time;
+      state.posHist = [{t: state.time, x: bot.x, y: bot.y}];
+      invalidatePath(state);
       var away = awayFromNearestWall(bot);
       var side = state.rng() < 0.5 ? 1 : -1;
       var wantedDir = norm(away.x * 1.4 - away.y * side, away.y * 1.4 + away.x * side);
       state.unstuckDir = pickFreeDir(bot, wantedDir);
       if (!state.unstuckDir.x && !state.unstuckDir.y) state.unstuckDir = {x: side, y: 0};
-      state.unstuckTimer = 0.45;
-      state.stuckTimer = 0;
-      if (state.mode === 'peek') endPeek(state); // that edge is not reachable now
-      state.mode = (state.mode === 'peek') ? 'patrol' : state.mode;
+      state.unstuckTimer = 0.25;
+      if (state.mode === 'peek') {
+        endPeek(state);
+        chooseDifferentWaypoint(state, bot);
+      } else if (state.mode === 'patrol') {
+        chooseDifferentWaypoint(state, bot);
+      } else if (state.mode === 'hunt') {
+        state.huntStuckCount = (state.huntStuckCount || 0) + 1;
+        if (state.huntStuckCount >= 2) {
+          state.mode = 'patrol';
+          state.lastSeen = null;
+          state.memoryTimer = 0;
+          state.huntStuckCount = 0;
+          chooseDifferentWaypoint(state, bot);
+        }
+      } else if (state.mode === 'engage') {
+        state.strafeDir = -state.strafeDir;
+      }
+      // retreat: replanning from the new position after the escape suffices
     }
 
     // --- Mode selection: damage/ammo emergencies outrank engagement. ---
@@ -347,16 +618,15 @@
     var reloading = bot.reloading === true || (typeof bot.reloading === 'number' && bot.reloading > 0);
     var hp = (typeof bot.hp === 'number') ? bot.hp : 100;
     var needsReload = ammo <= LOW_AMMO;
-    if (hp > LOW_HP) state.retreatHp = LOW_HP + 1; // new round / healed: re-arm
+    if (hp > LOW_HP) state.retreatHp = LOW_HP + 1;
     if (typeof state.retreatHp !== 'number') state.retreatHp = LOW_HP + 1;
-    // Low HP retreats once to cover, then fights cautiously from there;
-    // re-triggering on the same HP would loop forever and stall the round.
     var lowHpRetreat = hp <= LOW_HP && hp < state.retreatHp;
     if (state.mode !== 'retreat' && (lowHpRetreat || needsReload) && (seen || state.memoryTimer > 0)) {
       state.mode = 'retreat';
       state.retreatTimer = 0;
       state.peekPhase = null;
       state.peekSpot = null;
+      invalidatePath(state);
     }
 
     var move = {x: 0, y: 0};
@@ -366,45 +636,70 @@
     var aimPoint = seen ? {x: player.x, y: player.y} : state.lastSeen;
 
     if (state.unstuckTimer > 0 && state.mode !== 'engage') {
-      move = state.unstuckDir;
+      move = slideGuard(bot, state.unstuckDir);
       desiredAngle = angleTo(0, 0, move.x, move.y);
       if (aimPoint) desiredAngle = angleTo(bot.x, bot.y, aimPoint.x, aimPoint.y);
     } else if (state.mode === 'retreat') {
       reload = ammo < magSize() && !reloading;
       state.retreatTimer += dt;
-      var threat = aimPoint || {x: bot.x, y: bot.y};
-      var awayDir = norm(bot.x - threat.x, bot.y - threat.y);
       var a = arena();
       var anchor = (a && a.SPAWNS && a.SPAWNS.bot) ? a.SPAWNS.bot : null;
-      var dir = awayDir;
       if (anchor) {
-        var home = norm(anchor.x - bot.x, anchor.y - bot.y);
-        dir = norm(awayDir.x * 1.6 + home.x, awayDir.y * 1.6 + home.y);
+        var homeKey = 'home';
+        var folH = followPath(state, bot, anchor, 30, homeKey);
+        move = folH.dir;
+        if (folH.noPath) {
+          // No graph route home (shouldn't happen on the real arena):
+          // fall back to away-from-threat with the slide guard.
+          var threat = aimPoint || {x: bot.x, y: bot.y};
+          move = slideGuard(bot, norm(bot.x - threat.x, bot.y - threat.y));
+        }
+      } else {
+        var threat2 = aimPoint || {x: bot.x, y: bot.y};
+        move = slideGuard(bot, norm(bot.x - threat2.x, bot.y - threat2.y));
       }
-      move = steer(bot, dir);
       if (aimPoint) desiredAngle = angleTo(bot.x, bot.y, aimPoint.x, aimPoint.y);
-      // Come back once reloaded, out of sight, and clear of the threat —
-      // or after a hard cap so the round never stalls in retreat.
       var recovered = (!needsReload || (ammo >= magSize() && !reloading));
       var safe = !seen && state.memoryTimer <= 0;
-      if ((state.retreatTimer > 1 && recovered && safe) || state.retreatTimer > 3.5) {
+      // PEEK-113: don't stay disarmed for up to 4.5s while being chased —
+      // once reloaded and back near spawn (or after 2.2s), resume play;
+      // retreatHp re-arming prevents an immediate re-retreat loop.
+      var nearHome = anchor ? dist(bot.x, bot.y, anchor.x, anchor.y) < 80 : false;
+      if ((state.retreatTimer > 1 && recovered && safe) ||
+          (state.retreatTimer > 1.6 && recovered && nearHome) ||
+          state.retreatTimer > 2.2) {
         state.retreatHp = hp;
         state.mode = 'patrol';
+        invalidatePath(state);
         state.peekCooldown = Math.min(state.peekCooldown, 0.4);
         state.lastSeen = null;
         state.memoryTimer = 0;
       }
     } else if (state.mode === 'engage' && aimPoint) {
-      // Engage: strafe, then stop dead and fire a short burst, repeat.
-      // Firing only while standing still keeps the bot inside the same
-      // recoil rules as the player (spread grows per shot, recovers when idle).
       state.engageTimer -= dt;
       var toT = norm(aimPoint.x - bot.x, aimPoint.y - bot.y);
       if (state.engagePhase === 'strafe') {
-        // Strafe perpendicular to the aim line; flip when the timer ends,
-        // and if a wall blocks the probe steer() slides us along it.
         var strafe = {x: -toT.y * state.strafeDir, y: toT.x * state.strafeDir};
-        move = steer(bot, strafe);
+        move = slideGuard(bot, strafe);
+        if (!move.x && !move.y) {
+          // Slammed into a wall head-on: flip instead of grinding.
+          state.strafeDir = -state.strafeDir;
+          move = slideGuard(bot, {x: -strafe.x, y: -strafe.y});
+        }
+        // PEEK-113: don't strafe around a corner out of LOS and back in
+        // on a loop (that flicker reset reaction and read as vibration
+        // at shutter corners). If the step loses LOS, try the other
+        // strafe direction; if that loses it too, stand still and aim.
+        if (seen && playerAlive && (move.x || move.y)) {
+          var step = radius() + 6;
+          var losesLos = !hasLoS(bot.x + move.x * step, bot.y + move.y * step, player.x, player.y);
+          if (losesLos) {
+            var alt = slideGuard(bot, {x: -strafe.x, y: -strafe.y});
+            var altOk = (alt.x || alt.y) && hasLoS(bot.x + alt.x * step, bot.y + alt.y * step, player.x, player.y);
+            if (altOk) { state.strafeDir = -state.strafeDir; move = alt; }
+            else move = {x: 0, y: 0};
+          }
+        }
         if (state.engageTimer <= 0 && seen && state.reactionTimer <= 0) startBurst(state);
         else if (state.engageTimer <= 0) state.engageTimer = 0.08;
       } else { // 'fire'
@@ -416,86 +711,92 @@
         firing = false;
         if (state.memoryTimer > 0) {
           state.mode = 'hunt';
+          invalidatePath(state);
           state.peekCooldown = Math.min(state.peekCooldown, 0.3);
         } else {
           state.mode = 'patrol';
+          invalidatePath(state);
         }
       }
-      // Aim: at the live player (light lead), else the remembered position.
-      // No firing without current line of sight — memory only steers the hunt.
       var ax = aimPoint.x, ay = aimPoint.y;
       if (seen && player) {
         var spd = config().bulletSpeed || BULLET_SPEED_FALLBACK;
         var flight = dist(bot.x, bot.y, player.x, player.y) / spd;
-        ax += (player.vx || 0) * flight * LEAD_FACTOR;
-        ay += (player.vy || 0) * flight * LEAD_FACTOR;
+        var lead = (state.leadFactor !== undefined ? state.leadFactor : LEAD_FACTOR);
+        ax += (player.vx || 0) * flight * lead;
+        ay += (player.vy || 0) * flight * lead;
       }
       desiredAngle = angleTo(bot.x, bot.y, ax, ay) + state.aimBias * aimErrorScale(state);
     } else if (state.mode === 'hunt' && state.lastSeen) {
-      var hd = norm(state.lastSeen.x - bot.x, state.lastSeen.y - bot.y);
-      if (dist(bot.x, bot.y, state.lastSeen.x, state.lastSeen.y) < 26) {
-        move = {x: 0, y: 0}; // reached the spot; hold and watch the angle
-      } else {
-        move = steer(bot, hd);
-      }
+      var huntKey = 'hunt:' + Math.round(state.lastSeen.x / 30) + ',' + Math.round(state.lastSeen.y / 30);
+      var fol = followPath(state, bot, state.lastSeen, 26, huntKey);
+      move = fol.arrived ? {x: 0, y: 0} : fol.dir;
       desiredAngle = angleTo(bot.x, bot.y, state.lastSeen.x, state.lastSeen.y);
-      if (state.memoryTimer <= 0) state.mode = 'patrol';
+      if (state.memoryTimer <= 0) { state.mode = 'patrol'; invalidatePath(state); }
     } else if (state.mode === 'peek' && state.peekSpot) {
       state.peekTimer -= dt;
       var spot = state.peekSpot;
-      var target = null, arriveR = 10, phaseMove = {x: 0, y: 0};
       if (state.peekPhase === 'approach') {
-        target = spot.hidden;
-        phaseMove = steer(bot, norm(target.x - bot.x, target.y - bot.y));
+        var folP = followPath(state, bot, spot.hidden, 12, 'peek-hidden');
+        move = folP.arrived ? {x: 0, y: 0} : folP.dir;
         desiredAngle = spot.faceAngle;
-        if (dist(bot.x, bot.y, target.x, target.y) < arriveR || state.peekTimer <= 0) {
-          state.peekPhase = 'pause';
-          state.peekTimer = 0.3 + state.rng() * 0.3;
+        if (folP.arrived || state.peekTimer <= 0) {
+          if (folP.arrived) {
+            state.peekPhase = 'pause';
+            state.peekTimer = 0.3 + state.rng() * 0.3;
+          } else {
+            endPeek(state);
+            chooseDifferentWaypoint(state, bot);
+          }
+          invalidatePath(state);
         }
       } else if (state.peekPhase === 'pause') {
+        move = {x: 0, y: 0};
         desiredAngle = spot.faceAngle;
         if (state.peekTimer <= 0) { state.peekPhase = 'out'; state.peekTimer = 1.2; }
       } else if (state.peekPhase === 'out') {
-        target = spot.exposed;
-        phaseMove = steer(bot, norm(target.x - bot.x, target.y - bot.y));
-        desiredAngle = angleTo(bot.x, bot.y, spot.corner.x, spot.corner.y);
-        if (dist(bot.x, bot.y, target.x, target.y) < arriveR || state.peekTimer <= 0) {
+        // hidden->exposed was validated circle-clear at pick time: go direct.
+        if (dist(bot.x, bot.y, spot.exposed.x, spot.exposed.y) < 12 || state.peekTimer <= 0) {
           state.peekPhase = 'in';
           state.peekTimer = 1.2;
+          move = {x: 0, y: 0};
+        } else {
+          move = slideGuard(bot, norm(spot.exposed.x - bot.x, spot.exposed.y - bot.y));
         }
+        desiredAngle = angleTo(bot.x, bot.y, spot.corner.x, spot.corner.y);
       } else { // 'in' — duck back behind cover
-        target = spot.hidden;
-        phaseMove = steer(bot, norm(target.x - bot.x, target.y - bot.y));
+        if (dist(bot.x, bot.y, spot.hidden.x, spot.hidden.y) < 12 || state.peekTimer <= 0) {
+          move = {x: 0, y: 0};
+          endPeek(state);
+        } else {
+          move = slideGuard(bot, norm(spot.hidden.x - bot.x, spot.hidden.y - bot.y));
+        }
         desiredAngle = spot.faceAngle;
-        if (dist(bot.x, bot.y, target.x, target.y) < arriveR || state.peekTimer <= 0) endPeek(state);
       }
-      move = phaseMove;
-      if (state.mode === 'peek' && state.peekTimer <= 0 && state.peekPhase === 'approach') endPeek(state);
     } else {
-      // Patrol: waypoint loop, with a peek at a cover edge every few seconds.
       state.mode = 'patrol';
       state.peekCooldown -= dt;
       if (state.peekCooldown <= 0 && walls().length && startPeek(state, bot)) {
-        // fall through peek handling next frame
         move = {x: 0, y: 0};
         desiredAngle = state.angle;
       } else {
-        var pts = patrolPoints(bot);
+        var pts = patrolTour(state, bot);
         if (state.waypointIndex >= pts.length) state.waypointIndex = 0;
         var wp = pts[state.waypointIndex];
         if (dist(bot.x, bot.y, wp.x, wp.y) < 26) {
-          state.waypointIndex = (state.waypointIndex + 1) % pts.length;
+          state.tourPos = (state.tourPos + 1) % state.tour.length;
+          state.waypointIndex = state.tour[state.tourPos];
+          invalidatePath(state);
           wp = pts[state.waypointIndex];
         }
-        move = steer(bot, norm(wp.x - bot.x, wp.y - bot.y));
+        var folW = followPath(state, bot, wp, 26, 'wp:' + state.waypointIndex);
+        move = folW.arrived ? {x: 0, y: 0} : folW.dir;
         if (move.x || move.y) desiredAngle = angleTo(0, 0, move.x, move.y);
       }
     }
 
-    // Low ammo outside retreat (e.g. just spawned dry): reload in place.
     if (ammo <= 0 && !reloading) reload = true;
 
-    // Rate-limited aim always applies, including memory/hunt aiming.
     state.angle = turnToward(state.angle, desiredAngle, DIFFICULTIES[state.difficulty].turnRate * dt);
     var m = norm(move.x, move.y);
     state.prevMove = m;
