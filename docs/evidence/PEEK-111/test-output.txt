@@ -1,0 +1,18 @@
+$ node --test tests/logic.test.js
+✔ frozen config values match the board contract (12.420788ms)
+✔ recoil: base spread, stationary spray, moving spray, cap (7.828696ms)
+✔ recoil recovery: 0.35/s moving, 0.6/s standing still, floor at base (5.350745ms)
+✔ bullets stop at walls and cannot hit a target behind them (2.661434ms)
+✔ bot never fires without line of sight (static occluded setup) (14.047898ms)
+✔ bot fires only with LOS and never moves while firing (live loop) (55.973402ms)
+✔ scripted round ends by death (open lane duel) (25.277408ms)
+✔ scripted round ends by timeout when the bot never sees the player (138.989545ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 843.721942
+exit=0
