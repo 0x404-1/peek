@@ -1,0 +1,168 @@
+<!doctype html>
+<!-- PEEK-137 probe: real CSS layout + real input.js geometry round-trip.
+     Measures the canvas rect at the current viewport, computes where the
+     HUD-drawn stick bases actually render, then dispatches real TouchEvents
+     at those drawn positions and compares thumb angle vs intent.move angle. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>PEEK-137 geometry probe</title>
+<link rel="stylesheet" href="../../../css/style.css">
+<style>
+  html, body { touch-action: none; overscroll-behavior: none; }
+</style>
+</head>
+<body>
+<canvas width="960" height="540" aria-label="probe"></canvas>
+<aside>Rotate for landscape play</aside>
+<script src="../../../js/config.js"></script>
+<script src="../../../js/arena.js"></script>
+<script src="../../../js/input.js"></script>
+<script src="../../../js/hud.js"></script>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.querySelector('canvas');
+  var ctx = canvas.getContext('2d');
+  PEEK.input.init(canvas);
+
+  function log(s) { console.log('[probe] ' + s); }
+
+  function rectInfo(tag) {
+    var r = canvas.getBoundingClientRect();
+    var cs = getComputedStyle(canvas);
+    log(tag + ' viewport=' + window.innerWidth + 'x' + window.innerHeight +
+        ' rect=' + r.left.toFixed(1) + ',' + r.top.toFixed(1) +
+        ' ' + r.width.toFixed(1) + 'x' + r.height.toFixed(1) +
+        ' aspect=' + (r.width / r.height).toFixed(4) + ' (16:9=' + (16 / 9).toFixed(4) + ')' +
+        ' cssW=' + cs.width + ' cssH=' + cs.height + ' dpr=' + window.devicePixelRatio);
+    return r;
+  }
+
+  /* logical -> client through the DISPLAYED content box (object-fit:contain
+     model: uniform scale, centered). For a 16:9 element this degenerates to
+     the plain stretch; for any other element aspect it is where the HUD
+     actually renders the point. */
+  function toClient(r, lx, ly) {
+    var scale = Math.min(r.width / 960, r.height / 540);
+    var cx = r.left + (r.width - 960 * scale) / 2;
+    var cy = r.top + (r.height - 540 * scale) / 2;
+    return { x: cx + lx * scale, y: cy + ly * scale };
+  }
+
+  function mkTouch(id, x, y) {
+    try {
+      return new Touch({ identifier: id, target: canvas,
+                         clientX: x, clientY: y, pageX: x, pageY: y });
+    } catch (err) { return null; }
+  }
+  function fire(type, list) {
+    var touches = [], changed = [];
+    for (var i = 0; i < list.length; i++) {
+      var t = mkTouch(list[i].id, list[i].x, list[i].y);
+      if (!t) { log('Touch ctor unavailable'); return; }
+      touches.push(t); changed.push(t);
+    }
+    canvas.dispatchEvent(new TouchEvent(type, {
+      bubbles: true, cancelable: true, touches: touches,
+      targetTouches: touches, changedTouches: changed
+    }));
+  }
+  function deg(a) { return (a * 180 / Math.PI).toFixed(1); }
+  function angOf(vx, vy) { return Math.atan2(vy, vx); }
+
+  function roundTrip(tag, home, grabId) {
+    var r = canvas.getBoundingClientRect();
+    var c0 = toClient(r, home.x, home.y);
+    fire('touchstart', [{ id: grabId, x: c0.x, y: c0.y }]);
+    var st = PEEK.input.sticks[grabId === 1 ? 'move' : 'aim'];
+    PEEK.input.update(1 / 60, { x: 480, y: 270 });
+    log(tag + ' touch at DRAWN base ' + home.x + ',' + home.y +
+        ' (client ' + c0.x.toFixed(1) + ',' + c0.y.toFixed(1) + ') -> stick origin=' +
+        st.ox + ',' + st.oy + ' mag=' + Math.hypot(st.x - st.ox, st.y - st.oy).toFixed(1) +
+        ' intent.move=' + PEEK.input.intent.move.x.toFixed(3) + ',' + PEEK.input.intent.move.y.toFixed(3));
+    var dirs = [0, 45, 90, 135, 180, 225, 270, 315];
+    for (var i = 0; i < dirs.length; i++) {
+      var a = dirs[i] * Math.PI / 180;
+      var lx = home.x + 56 * Math.cos(a), ly = home.y + 56 * Math.sin(a);
+      var c = toClient(r, lx, ly);
+      fire('touchmove', [{ id: grabId, x: c.x, y: c.y }]);
+      for (var f = 0; f < 24; f++) PEEK.input.update(1 / 60, { x: 480, y: 270 });
+      var mv = PEEK.input.intent.move;
+      var thumbA = dirs[i], moveA = (Math.atan2(mv.y, mv.x) * 180 / Math.PI + 360) % 360;
+      log(tag + ' drag ' + dirs[i] + 'deg mag=56 -> move=' + mv.x.toFixed(3) + ',' + mv.y.toFixed(3) +
+          ' |move|=' + Math.hypot(mv.x, mv.y).toFixed(3) +
+          ' thumb=' + thumbA + ' moveAngle=' + moveA.toFixed(1) +
+          ' err=' + (((moveA - thumbA + 540) % 360) - 180).toFixed(1) + 'deg');
+    }
+    fire('touchend', [{ id: grabId }]);
+    PEEK.input.update(1 / 60, { x: 480, y: 270 });
+  }
+
+  function aimSweep(tag) {
+    var r = canvas.getBoundingClientRect();
+    var home = { x: 824, y: 458 };
+    var c0 = toClient(r, home.x, home.y);
+    fire('touchstart', [{ id: 2, x: c0.x, y: c0.y }]);
+    for (var i = 0; i <= 12; i++) {
+      var a = (i * 30) * Math.PI / 180;
+      var c = toClient(r, home.x + 40 * Math.cos(a), home.y + 40 * Math.sin(a));
+      fire('touchmove', [{ id: 2, x: c.x, y: c.y }]);
+      PEEK.input.update(1 / 60, { x: 480, y: 270 });
+      log(tag + ' aim ' + (i * 30) + 'deg -> aimAngle=' +
+          deg(PEEK.input.intent.aimAngle) + ' fire=' + PEEK.input.intent.firing);
+    }
+    fire('touchend', [{ id: 2 }]);
+    PEEK.input.update(1 / 60, { x: 480, y: 270 });
+  }
+
+  /* minimal play-phase HUD state so the sticks actually render */
+  function hudState() {
+    return { phase: 'play', muted: false, score: { player: 0, bot: 0 },
+             player: { x: 480, y: 270, alive: true, hp: 100 },
+             bot: { x: 700, y: 270, alive: true, hp: 100 },
+             timer: 42.5, bothDown: false, difficulty: 'normal',
+             countdown: 0, stats: {} };
+  }
+  function render(tag) {
+    var r = canvas.getBoundingClientRect();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    PEEK.arena.draw(ctx, {});
+    ctx.strokeStyle = 'rgba(126,231,135,0.9)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(480, 270); ctx.lineTo(480 + 46, 270); ctx.stroke();
+    ctx.fillStyle = '#3fae57';
+    ctx.beginPath(); ctx.arc(480, 270, 14, 0, Math.PI * 2); ctx.fill();
+    PEEK.hud.draw(ctx, hudState());
+  }
+
+  var step = 0;
+  function tick() {
+    try {
+      if (step === 0) {
+        var r = rectInfo('LANDSCAPE');
+        render('L');
+        roundTrip('L', { x: 136, y: 458 }, 1);
+        aimSweep('L');
+        /* simulate the canvas-fullscreen UA style (position:fixed inset:0
+         * width:100% height:100% object-fit:contain) to test a non-16:9
+         * element box against toLogical */
+        canvas.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;object-fit:contain;';
+        var r2 = rectInfo('FULLSCREEN-SIM');
+        render('F');
+        roundTrip('F', { x: 136, y: 458 }, 1);
+        aimSweep('F');
+        canvas.style.cssText = '';
+        console.log('[probe] DONE');
+      }
+    } catch (err) {
+      console.log('[probe] ERROR ' + (err && err.stack ? err.stack.split('\n').slice(0, 2).join(' | ') : err));
+    }
+  }
+  setTimeout(function again() { tick(); step++; if (step > 1) return; setTimeout(again, 16); }, 16);
+})();
+</script>
+</body>
+</html>

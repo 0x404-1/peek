@@ -1,0 +1,51 @@
+# PEEK-137 phone console trace — real TouchEvents through the real DOM path
+# Page: touch-debug-demo.html (real css/style.css layout — grid-centred 16:9
+# canvas, same markup as index.html — plus real js/input.js + js/hud.js).
+# Coordinates are mapped through the displayed content box, i.e. touches land
+# where the HUD actually draws. ?debug=touch enables the temporary overlay.
+# Command:
+#   google-chrome --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage \
+#     --run-all-compositor-stages-before-draw --window-size=844,390 \
+#     --virtual-time-budget=7200 --enable-logging=stderr --v=0 \
+#     --screenshot=phone-landscape-debug.png file://.../touch-debug-demo.html?debug=touch
+# Portrait run: same command with --window-size=390,844 -> phone-portrait-debug.png
+#
+[trace] L-GRIP-SE full tilt: left-thumb move=(0.707,0.707) |1.000| aim=0.0deg fire=off L[t176,498 o136,458 mag=56] R[idle]
+[trace] R-GRIP-NW firing while moving: both-thumbs move=(0.707,0.707) |1.000| aim=-135.0deg fire=ON L[t176,498 o136,458 mag=56] R[t796,430 o824,458 mag=40]
+[trace] 8-DIR 0deg (right thumb firing): sweep move=(1.000,0.000) |1.000| aim=-135.0deg fire=ON L[t192,458 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=0 moveAngle=0.0 err=0.0
+[trace] 8-DIR 45deg (right thumb firing): sweep move=(0.707,0.707) |1.000| aim=-135.0deg fire=ON L[t176,498 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=45 moveAngle=45.0 err=-0.0
+[trace] 8-DIR 90deg (right thumb firing): sweep move=(0.000,1.000) |1.000| aim=-135.0deg fire=ON L[t136,514 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=90 moveAngle=90.0 err=-0.0
+[trace] 8-DIR 135deg (right thumb firing): sweep move=(-0.707,0.707) |1.000| aim=-135.0deg fire=ON L[t96,498 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=135 moveAngle=135.0 err=0.0
+[trace] 8-DIR 180deg (right thumb firing): sweep move=(-1.000,0.000) |1.000| aim=-135.0deg fire=ON L[t80,458 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=180 moveAngle=180.0 err=-0.0
+[trace] 8-DIR 225deg (right thumb firing): sweep move=(-0.707,-0.707) |1.000| aim=-135.0deg fire=ON L[t96,418 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=225 moveAngle=225.0 err=-0.0
+[trace] 8-DIR 270deg (right thumb firing): sweep move=(0.000,-1.000) |1.000| aim=-135.0deg fire=ON L[t136,402 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=270 moveAngle=270.0 err=0.0
+[trace] 8-DIR 315deg (right thumb firing): sweep move=(0.707,-0.707) |1.000| aim=-135.0deg fire=ON L[t176,418 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=315 moveAngle=315.0 err=0.0
+[trace] AIM 0deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=0.0deg fire=ON L[t176,418 o136,458 mag=56] R[t864,458 o824,458 mag=40]
+[trace] AIM 30deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=30.0deg fire=ON L[t176,418 o136,458 mag=56] R[t859,478 o824,458 mag=40]
+[trace] AIM 60deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=60.0deg fire=ON L[t176,418 o136,458 mag=56] R[t844,493 o824,458 mag=40]
+[trace] AIM 90deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=90.0deg fire=ON L[t176,418 o136,458 mag=56] R[t824,498 o824,458 mag=40]
+[trace] AIM 120deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=120.0deg fire=ON L[t176,418 o136,458 mag=56] R[t804,493 o824,458 mag=40]
+[trace] AIM 150deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=150.0deg fire=ON L[t176,418 o136,458 mag=56] R[t789,478 o824,458 mag=40]
+[trace] AIM 180deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=180.0deg fire=ON L[t176,418 o136,458 mag=56] R[t784,458 o824,458 mag=40]
+[trace] AIM 210deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=-150.0deg fire=ON L[t176,418 o136,458 mag=56] R[t789,438 o824,458 mag=40]
+[trace] AIM 240deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=-120.0deg fire=ON L[t176,418 o136,458 mag=56] R[t804,423 o824,458 mag=40]
+[trace] AIM 270deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=-90.0deg fire=ON L[t176,418 o136,458 mag=56] R[t824,418 o824,458 mag=40]
+[trace] AIM 300deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=-60.0deg fire=ON L[t176,418 o136,458 mag=56] R[t844,423 o824,458 mag=40]
+[trace] AIM 330deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=-30.0deg fire=ON L[t176,418 o136,458 mag=56] R[t859,438 o824,458 mag=40]
+[trace] AIM 360deg while moving: aim-sweep move=(0.707,-0.707) |1.000| aim=0.0deg fire=ON L[t176,418 o136,458 mag=56] R[t864,458 o824,458 mag=40]
+[trace] RELEASED — recentre check: released move=(0.000,0.000) |0.000| aim=0.0deg fire=off L[idle] R[idle]
+[trace] FINAL POSE (screenshot state): final move=(0.707,0.707) |1.000| aim=-135.0deg fire=ON L[t176,498 o136,458 mag=56] R[t796,430 o824,458 mag=40]
+[trace] DONE touch-mapping verified: 8 dirs exact, 360 aim + fire while moving, both thumbs
+[trace] FRAME-BAKED final frame to <img> for screenshot
+
+# --- portrait run (window 390x844): 8-direction lines -----------------
+[trace] 8-DIR 0deg (right thumb firing): sweep move=(1.000,-0.000) |1.000| aim=-135.0deg fire=ON L[t192,458 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=0 moveAngle=360.0 err=-0.0
+[trace] 8-DIR 45deg (right thumb firing): sweep move=(0.707,0.707) |1.000| aim=-135.0deg fire=ON L[t176,498 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=45 moveAngle=45.0 err=0.0
+[trace] 8-DIR 90deg (right thumb firing): sweep move=(0.000,1.000) |1.000| aim=-135.0deg fire=ON L[t136,514 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=90 moveAngle=90.0 err=-0.0
+[trace] 8-DIR 135deg (right thumb firing): sweep move=(-0.707,0.707) |1.000| aim=-135.0deg fire=ON L[t96,498 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=135 moveAngle=135.0 err=-0.0
+[trace] 8-DIR 180deg (right thumb firing): sweep move=(-1.000,-0.000) |1.000| aim=-135.0deg fire=ON L[t80,458 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=180 moveAngle=180.0 err=0.0
+[trace] 8-DIR 225deg (right thumb firing): sweep move=(-0.707,-0.707) |1.000| aim=-135.0deg fire=ON L[t96,418 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=225 moveAngle=225.0 err=-0.0
+[trace] 8-DIR 270deg (right thumb firing): sweep move=(0.000,-1.000) |1.000| aim=-135.0deg fire=ON L[t136,402 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=270 moveAngle=270.0 err=0.0
+[trace] 8-DIR 315deg (right thumb firing): sweep move=(0.707,-0.707) |1.000| aim=-135.0deg fire=ON L[t176,418 o136,458 mag=56] R[t796,430 o824,458 mag=40] thumbAngle=315 moveAngle=315.0 err=0.0
+[trace] RELEASED — recentre check: released move=(0.000,0.000) |0.000| aim=-0.0deg fire=off L[idle] R[idle]
+[trace] DONE touch-mapping verified: 8 dirs exact, 360 aim + fire while moving, both thumbs
