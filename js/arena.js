@@ -23,8 +23,11 @@
   /* Map is 180-degree rotationally symmetric about (480, 270), so both
    * spawns are exactly fair. Two walls are attached to the top/bottom
    * edges to form the "peek corners" (top-left, bottom-right). The
-   * horizontal lane at y ~= 270 between the two spawns is kept completely
-   * free of walls on purpose: LOS spawn-to-spawn must be clear. */
+   * lane at y ~= 270 between the spawns is NOT a straight sightline:
+   * two "shutters" (13/14) block LOS spawn-to-spawn (PEEK-110: rounds
+   * started as instant 3.6s shootouts). The lane still opens after
+   * moving — step around a shutter (via the ~40px S-gates beside the
+   * centre crates) and down-lane sight returns. */
   var WALLS = [
     // peek corners (attached to map edges)
     { x: 140, y:   0, w: 24,  h: 130 },  //  1 top-left corner
@@ -43,7 +46,13 @@
     { x: 600, y: 390, w: 24,  h: 90  },  // 10 (mirror of 9)
     // spawn covers
     { x: 60,  y: 150, w: 50,  h: 50  },  // 11
-    { x: 850, y: 340, w: 50,  h: 50  }   // 12 (mirror of 11)
+    { x: 850, y: 340, w: 50,  h: 50  },  // 12 (mirror of 11)
+    // lane shutters (PEEK-110): block LOS spawn-to-spawn down y=270, leave
+    // ~40px S-gates against the centre crates so a fighter (r=16, needs
+    // 32px) weaves through; 40px gaps to crates keep every wall pair >32px
+    // apart, so a circle never overlaps two walls at once
+    { x: 350, y: 240, w: 40,  h: 60  },  // 13 left shutter
+    { x: 570, y: 240, w: 40,  h: 60  }   // 14 right shutter (mirror of 13)
   ];
 
   var SPAWNS = {
@@ -51,13 +60,19 @@
     bot:    { x: 880, y: 270 }
   };
 
-  /* 11 nav waypoints (contract asks 10-14). All are >= 16 logical px clear
-   * of every wall and of the map bounds, so a fighter (radius 16) can
-   * reach each one. Rotationally symmetric like everything else. */
+  /* 13 nav waypoints (contract asks 10-14), rotationally symmetric like
+   * everything else. All are >= 16 logical px clear of every wall and of
+   * the map bounds, so a fighter (radius 16) can reach each one. The lane
+   * chain follows the shutter weave ({135,270} over the left shutter,
+   * through the pocket, under the right one, to {825,270}) and every
+   * consecutive pair has clear LOS, so a LOS-edge waypoint graph stays
+   * connected spawn-to-spawn. */
   var WAYPOINTS = [
-    { x: 135, y: 270 }, { x: 320, y: 270 }, { x: 480, y: 270 },
-    { x: 640, y: 270 }, { x: 825, y: 270 },   // open lane line
-    { x: 200, y: 140 }, { x: 760, y: 400 },   // mid-field flanks
+    { x: 135, y: 270 }, { x: 825, y: 270 },   // lane stubs at both spawns
+    { x: 330, y: 222 }, { x: 480, y: 240 },   // weave: over the left shutter,
+    { x: 480, y: 300 }, { x: 630, y: 318 },   // through the pocket, under the right
+    { x: 480, y: 270 },                       // pocket centre (self-symmetric)
+    { x: 200, y: 140 }, { x: 760, y: 400 },   // behind peek corners
     { x: 760, y: 80 },  { x: 200, y: 460 },   // around the crates
     { x: 480, y: 100 }, { x: 480, y: 440 }    // top / bottom cut-throughs
   ];

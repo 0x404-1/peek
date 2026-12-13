@@ -91,14 +91,90 @@ test('10-14 waypoints, reachable (>=16px from walls, inside bounds)', () => {
   }
 });
 
-test('LOS: open lane spawn-to-spawn is clear; walls block cross-map shots', () => {
+test('walls: every pair keeps a fighter-diameter gap (no double overlap)', () => {
+  // collideCircle resolves one wall at a time; two walls closer than 2r
+  // could trap/ping-pong a fighter between them (PEEK-110 regression guard)
+  for (let i = 0; i < arena.WALLS.length; i++) {
+    for (let j = i + 1; j < arena.WALLS.length; j++) {
+      const a = arena.WALLS[i], b = arena.WALLS[j];
+      const dx = Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w));
+      const dy = Math.max(0, b.y - (a.y + a.h), a.y - (b.y + b.h));
+      const d = Math.hypot(dx, dy);
+      assert.ok(d >= 2 * R - 1e-6,
+        `walls ${i + 1} and ${j + 1} only ${d.toFixed(1)}px apart (< ${2 * R})`);
+    }
+  }
+});
+
+test('map stays connected: a 16px fighter can walk spawn -> spawn (BFS)', () => {
+  // the lane must still open after moving: shutters may block sight, not travel
+  const step = 8;
+  const x0 = R, y0 = R;
+  const cols = Math.floor((W - 2 * R) / step) + 1;
+  const rows = Math.floor((H - 2 * R) / step) + 1;
+  const free = (x, y) => x >= R - 1e-9 && x <= W - R + 1e-9 &&
+    y >= R - 1e-9 && y <= H - R + 1e-9 &&
+    arena.WALLS.every(w => distToRect(x, y, w) >= R - 1e-9);
+  const cell = (x, y) => ({
+    cx: Math.round((x - x0) / step),
+    cy: Math.round((y - y0) / step)
+  });
+  const s = cell(arena.SPAWNS.player.x, arena.SPAWNS.player.y);
+  const g = cell(arena.SPAWNS.bot.x, arena.SPAWNS.bot.y);
+  assert.ok(free(arena.SPAWNS.player.x, arena.SPAWNS.player.y), 'player spawn is standable');
+  assert.ok(free(arena.SPAWNS.bot.x, arena.SPAWNS.bot.y), 'bot spawn is standable');
+  const seen = new Uint8Array(cols * rows);
+  const queue = [s];
+  seen[s.cy * cols + s.cx] = 1;
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  let found = false;
+  while (queue.length && !found) {
+    const cur = queue.shift();
+    if (cur.cx === g.cx && cur.cy === g.cy) { found = true; break; }
+    for (const [dx, dy] of dirs) {
+      const nx = cur.cx + dx, ny = cur.cy + dy;
+      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+      const key = ny * cols + nx;
+      if (seen[key]) continue;
+      seen[key] = 1;
+      const px = x0 + nx * step, py = y0 + ny * step;
+      if (!free(px, py)) continue;
+      if (dx && dy && !free((px + x0 + cur.cx * step) / 2, (py + y0 + cur.cy * step) / 2)) continue;
+      queue.push({ cx: nx, cy: ny });
+    }
+  }
+  assert.ok(found, 'walkable path exists between the spawns (lane opens after moving)');
+});
+
+test('waypoints: no isolated nav targets (each sees at least one other)', () => {
+  // PEEK-103 navigates waypoint graphs with LOS edges; a waypoint that sees
+  // nothing would strand the bot there
+  for (let i = 0; i < arena.WAYPOINTS.length; i++) {
+    const linked = arena.WAYPOINTS.some((q, j) =>
+      j !== i && arena.lineOfSight(arena.WAYPOINTS[i], q));
+    assert.ok(linked,
+      `waypoint ${i} (${arena.WAYPOINTS[i].x},${arena.WAYPOINTS[i].y}) is LOS-isolated`);
+  }
+});
+
+test('LOS: shutters block spawn-to-spawn; lane opens after moving (PEEK-110)', () => {
   const p = arena.SPAWNS.player, b = arena.SPAWNS.bot;
-  assert.equal(arena.lineOfSight(p, b), true, 'lane must be clear (acceptance)');
-  assert.equal(arena.lineOfSight({ x: 480, y: 270 }, { x: 825, y: 270 }), true, 'right lane clear');
-  assert.equal(arena.lineOfSight({ x: 135, y: 270 }, { x: 480, y: 270 }), true, 'left lane clear');
+  assert.equal(arena.lineOfSight(p, b), false, 'spawn-to-spawn must be blocked (PEEK-110)');
+  assert.equal(arena.lineOfSight({ x: 760, y: 270 }, { x: 825, y: 270 }), true, 'right lane stub clear');
+  assert.equal(arena.lineOfSight({ x: 135, y: 270 }, { x: 240, y: 270 }), true, 'left lane stub clear');
+  assert.equal(arena.lineOfSight({ x: 410, y: 224 }, { x: 880, y: 224 }), true, 'down-lane sight returns after the weave');
+  assert.equal(arena.lineOfSight({ x: 480, y: 100 }, b), true, 'bot spawn visible from top cut-through');
+  assert.equal(arena.lineOfSight({ x: 480, y: 440 }, p), true, 'mirror: player spawn visible from bottom cut-through');
   assert.equal(arena.lineOfSight({ x: 480, y: 100 }, { x: 480, y: 440 }), false, 'blocked by centre crates');
   assert.equal(arena.lineOfSight({ x: 200, y: 140 }, { x: 760, y: 400 }), false, 'blocked diagonally');
   assert.equal(arena.lineOfSight({ x: 124, y: 100 }, { x: 300, y: 60 }), false, 'peek corner wall blocks the top route');
+  // fighter-scale: no standing spot for a 16px circle straight down y=270
+  // across either shutter, so rounds cannot start as an instant duel
+  const R = 16;
+  for (let x = 342; x <= 398; x += 4) {
+    assert.ok(arena.WALLS.some(w => distToRect(x, 270, w) < R),
+      `fighter-scale lane blocked at (${x},270)`);
+  }
 });
 
 test('collideCircle: cannot overlap any wall or leave bounds', () => {
@@ -131,20 +207,20 @@ test('collideCircle mutates in place, returns same ref, no drift when resting on
   assert.equal(distToRect(resting.x, resting.y, arena.WALLS[0]), R, 'exact contact preserved');
 });
 
-test('rayHitWall: distances, Infinity down the lane, maxDist respected', () => {
+test('rayHitWall: distances, lane rays hit the shutters, maxDist respected', () => {
   // straight up from just below the top-centre crate -> bottom face at y=220
   const up = arena.rayHitWall({ x: 480, y: 260 }, -Math.PI / 2, 1000);
   assert.ok(Math.abs(up - 40) < 1e-6, `up distance 40, got ${up}`);
   assert.equal(arena.rayHitWall({ x: 480, y: 260 }, -Math.PI / 2, 20), Infinity, 'respects maxDist');
-  assert.equal(arena.rayHitWall({ x: 80, y: 270 }, 0, 5000), Infinity, 'open lane east');
-  assert.equal(arena.rayHitWall({ x: 880, y: 270 }, Math.PI, 5000), Infinity, 'open lane west');
+  assert.equal(arena.rayHitWall({ x: 80, y: 270 }, 0, 5000), 270, 'east lane ray stops at left shutter (x=350)');
+  assert.equal(arena.rayHitWall({ x: 880, y: 270 }, Math.PI, 5000), 270, 'west lane ray stops at right shutter (x=610)');
   // diagonal at the bottom-right crate: entry on its left face (x=670)
   const ang = Math.atan2(130, 220);
   const t = arena.rayHitWall({ x: 480, y: 270 }, ang, 1000);
   const expected = 190 * Math.hypot(220, 130) / 220;
   assert.ok(Math.abs(t - expected) < 1e-3, `diag hit ${t} ~= ${expected}`);
   assert.equal(arena.rayHitWall({ x: 480, y: 185 }, 0, 100), 0, 'origin inside wall -> 0');
-  assert.equal(arena.rayHitWall({ x: 480, y: 270 }, 0.1234), Infinity, 'no maxDist = unbounded');
+  assert.equal(arena.rayHitWall({ x: 240, y: 222 }, Math.PI), Infinity, 'no maxDist = unbounded (west from the over-shutter peek)');
 });
 
 test('arena.draw works with a stub ctx (QA helper)', () => {
