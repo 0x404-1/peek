@@ -31,27 +31,49 @@
     audio?.play?.('countdown');
   }
 
-  function start(choice) {
-    if (s.phase === 'matchEnd') {
-      s.phase = 'title';
-      return;
-    }
-    if (s.phase !== 'title' || !['easy', 'normal', 'hard'].includes(choice)) return;
+  function startMatch(choice) {
     s.difficulty = choice;
     s.score = {player: 0, bot: 0};
     countdown();
   }
 
+  function returnToTitle() {
+    resetRound();
+    s.score = {player: 0, bot: 0};
+    s.phase = 'title';
+  }
+
+  // A pointerdown can be followed by mousedown or touchstart. Consume the
+  // whole menu press before polling gameplay input on the next frame.
+  let pendingAction;
+  function applyMenuAction() {
+    const action = pendingAction;
+    pendingAction = null;
+    input?.reset?.();
+    audio?.play?.('click');
+    if (action === 'resume') s.phase = resumePhase;
+    else if (action === 'restart') startMatch(s.difficulty);
+    else if (action === 'title') returnToTitle();
+  }
+
   canvas.addEventListener('pointerdown', e => {
-    if (s.phase !== 'title' && s.phase !== 'matchEnd') return;
+    if (e.button > 0 || pendingAction) return;
+    if (s.phase !== 'title' && s.phase !== 'paused' && s.phase !== 'matchEnd') return;
     const rect = canvas.getBoundingClientRect();
     const x = (e.clientX - rect.left) * c.W / rect.width;
     const y = (e.clientY - rect.top) * c.H / rect.height;
-    const choice = hud?.titleChoice;
-    start(typeof choice === 'function' ? hud.titleChoice(x, y) : choice || 'normal');
+    if (s.phase === 'title') {
+      const choice = typeof hud?.titleChoice === 'function' ? hud.titleChoice(x, y) : 'normal';
+      if (['easy', 'normal', 'hard'].includes(choice)) startMatch(choice);
+    } else if (!reveal) {
+      pendingAction = hud?.menuChoice?.(s.phase, x, y);
+      if (pendingAction) e.preventDefault();
+    }
   });
   window.addEventListener('keydown', e => {
-    if (!e.repeat && e.key === 'Enter') start(s.difficulty);
+    if (e.repeat || e.key !== 'Enter' || pendingAction) return;
+    if (s.phase === 'title') startMatch(s.difficulty);
+    else if (s.phase === 'matchEnd') returnToTitle();
   });
 
   function play(dt) {
@@ -220,6 +242,7 @@
   function frame(now) {
     const dt = Math.min(0.05, (now - (previous ?? now)) / 1000);
     previous = now;
+    if (pendingAction) applyMenuAction();
     input?.update?.(dt, s.player);
     update(dt);
     draw();

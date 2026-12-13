@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-123 menu checks</title>
+<style>
+body{margin:0;background:#071321;color:white;font:14px monospace}
+iframe{border:0;width:844px;height:390px}
+section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:1160px;margin:auto;gap:4px}
+img{width:100%}
+pre{white-space:pre-wrap;margin:6px}
+</style>
+<section></section>
+<pre>Loading…</pre>
+<iframe src="../../../index.html"></iframe>
+<script>
+const game = document.querySelector('iframe');
+const log = document.querySelector('pre');
+window.onerror = e => log.textContent += '\nFAIL ' + e;
+game.onload = () => {
+  const w = game.contentWindow, P = w.PEEK;
+  const canvas = w.document.querySelector('canvas');
+  const rect = canvas.getBoundingClientRect();
+  let next, now = w.performance.now(), state;
+  const draw = P.hud.draw;
+  P.hud.draw = (ctx,s) => { draw(ctx,s); state=s; };
+  function tick(n=1) {
+    while(n--) next(now+=50);
+  }
+  function check(ok,label) {
+    if (!ok) throw Error(label);
+    log.textContent += '  ✓ '+label;
+  }
+  function until(phase) {
+    for(let i=0;i<15000 && state.phase!==phase;i++) tick();
+    if (state.phase!==phase) throw Error('Missing '+phase);
+  }
+  function capture(name) {
+    const img = document.createElement('img');
+    img.src=canvas.toDataURL();
+    img.alt=name;
+    document.querySelector('section').append(img);
+  }
+  function key(code) {
+    for(const type of ['keydown','keyup']) w.dispatchEvent(new w.KeyboardEvent(type,{code}));
+    tick();
+  }
+  function tap(x,y,pointerType='mouse') {
+    const point = {clientX:rect.left+x*rect.width/960,clientY:rect.top+y*rect.height/540};
+    const pointer = new w.PointerEvent('pointerdown',{...point,pointerType,bubbles:true,cancelable:true});
+    canvas.dispatchEvent(pointer);
+    const touch = pointerType==='touch';
+    const send = type => {
+      if (touch) {
+        const finger = new w.Touch({...point,identifier:7,target:canvas});
+        canvas.dispatchEvent(new w.TouchEvent(type,{changedTouches:[finger],bubbles:true,cancelable:true}));
+      } else if (!pointer.defaultPrevented) {
+        canvas.dispatchEvent(new w.MouseEvent(type,{...point,bubbles:true}));
+      }
+    };
+    send(touch?'touchstart':'mousedown');
+    tick(2);
+    send(touch?'touchend':'mouseup');
+    tick();
+  }
+  function run() {
+    log.textContent='844 × 390';
+    tick();
+    tap(708,336);
+    key('KeyP');
+    const time=state.countdown;
+    tick(10);
+    check(state.phase==='paused' && time===state.countdown,'countdown frozen');
+    key('Escape');
+    check(state.phase==='countdown' && state.countdown<time,'Esc resume');
+    until('play');
+    key('Escape');
+    const timer=state.timer;
+    capture('Mouse pause');
+    tap(300,210);
+    check(state.phase==='paused' && state.timer===timer,'outside ignored');
+    tap(480,210);
+    check(state.phase==='play' && state.player.ammo===30,'mouse resume');
+    key('KeyP');
+    tap(570,210,'touch');
+    check(state.phase==='play' && state.player.ammo===30 && !P.input.sticks.aim.active,'touch resume without fire');
+    key('KeyP'); key('KeyP');
+    check(state.phase==='play','P resume');
+    until('roundEnd'); until('play');
+    tap(44,90,'touch');
+    check(state.phase==='paused' && state.score.bot>0,'touch pause');
+    capture('Touch pause');
+    tap(480,286,'touch');
+    check(state.phase==='countdown' && state.difficulty==='hard' && state.score.bot===0 &&
+      state.player.hp===100 && state.timer===60,'restart');
+    key('KeyP');
+    tap(480,360);
+    check(state.phase==='title','quit');
+    tap(708,336);
+    until('matchEnd');
+    capture('Match end');
+    tap(315,260);
+    check(state.phase==='matchEnd' && state.score.bot===5,'first to five');
+    tap(480,264,'touch');
+    check(state.phase==='countdown' && state.score.bot===0 && state.difficulty==='hard','rematch');
+    capture('Rematch');
+    until('matchEnd');
+    tap(480,337);
+    check(state.phase==='title','title');
+    game.hidden=true;
+  }
+  w.requestAnimationFrame = fn => {
+    if (!next) setTimeout(run,0);
+    next=fn;
+  };
+};
+</script>
