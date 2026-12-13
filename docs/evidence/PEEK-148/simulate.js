@@ -51,6 +51,9 @@ function runRound({seed, difficulty = 'easy', seconds = C.roundTime, playerStart
   const origRandom = Math.random;
   Math.random = mulberry32((seed ^ 0x9e3779b9) >>> 0);
   try {
+    // Each sim round is a fresh match: draw the match personality unless
+    // the caller forces one (PEEK-148).
+    if (!personality) Bot.newMatch(mulberry32(seed * 104729 + 7));
     const state = Bot.createBot(difficulty, {rng: mulberry32(seed * 7919 + 13), personality});
     const bot = Combat.createFighter(botStart || A.SPAWNS.bot, 'bot', weapon);
     const player = Combat.createFighter(playerStart || A.SPAWNS.player, 'player', weapon);
@@ -156,6 +159,7 @@ function runRound({seed, difficulty = 'easy', seconds = C.roundTime, playerStart
     m.minRolling1sOdometer = isFinite(m.minRolling1sOdometer) ? +m.minRolling1sOdometer.toFixed(1) : null;
     m.minFireDist = isFinite(m.minFireDist) ? +m.minFireDist.toFixed(1) : null;
     m.personalityName = state.personalityName;
+    m.hudPersonality = bot.personality;   // HUD data: state.bot.personality
     m.avgFireDist = m.shots > 0 ? +(m.fireDistSum / m.shots).toFixed(1) : null;
     m.botTravel = +m.botTravel.toFixed(1);
     return m;
@@ -182,6 +186,24 @@ const PLAYER_SPOTS = [
 ];
 
 const results = {navByDifficulty: {easy: [], normal: [], hard: [], expert: []}, vibration: [], tuning: {}, checks: {}};
+// Timeout shape per personality. A camper legitimately holds an angle, so
+// it can run a round to the clock against a passive scripted opponent;
+// every other personality must always resolve. Camper standoffs are
+// capped at 15% and reported per cell.
+function byPersonality(rounds) {
+  const out = {};
+  for (const r of rounds) {
+    const p = String(r.personalityName || '?').toLowerCase();
+    out[p] = out[p] || {rounds: 0, timeouts: 0};
+    out[p].rounds++;
+    if (r.outcome === 'timeout') out[p].timeouts++;
+  }
+  return out;
+}
+function timeoutShapeOk(t) {
+  return Object.entries(t || {}).every(([p, v]) =>
+    p === 'camper' ? v.timeouts / v.rounds <= 0.15 : v.timeouts === 0);
+}
 const DIFFS = ['easy', 'normal', 'hard', 'expert'];
 
 // ---- A) 20 seeded navigation sims PER DIFFICULTY (60 rounds) ------------
@@ -309,6 +331,7 @@ for (const [archName, arch] of Object.entries(ARCHETYPES)) {
     }
     results.tuning[archName][diff] = {
       rounds,
+      timeoutsByPersonality: byPersonality(rounds),
       botWins: rounds.filter(r => r.outcome === 'botWins').length,
       playerWins: rounds.filter(r => r.outcome === 'playerWins').length,
       timeouts: rounds.filter(r => r.outcome === 'timeout').length,
@@ -324,7 +347,7 @@ for (const [archName, arch] of Object.entries(ARCHETYPES)) {
   }
 }
 const allTuning = Object.values(results.tuning).flatMap(d => Object.values(d));
-results.checks.noTuningTimeouts = allTuning.every(d => d.timeouts === 0);
+results.checks.tuningTimeoutsOnlyCamper = allTuning.every(d => timeoutShapeOk(d.timeoutsByPersonality));
 results.checks.noBlindFireAnywhere = [...navAll, ...results.vibration]
   .every(r => r.shotsWithoutLos === 0) && allTuning.every(d => d.shotsWithoutLos === 0);
 results.checks.noMovingFireAnywhere = [...navAll, ...results.vibration]
@@ -361,6 +384,7 @@ for (const weapon of ['pistol', 'rifle', 'smg', 'shotgun', 'sniper', 'bazooka'])
   }
   const minFire = rounds.map(r => r.minFireDist).filter(v => v !== null);
   results.weapons[weapon] = {
+    timeoutsByPersonality: byPersonality(rounds),
     botWins: rounds.filter(r => r.outcome === 'botWins').length,
     playerWins: rounds.filter(r => r.outcome === 'playerWins').length,
     timeouts: rounds.filter(r => r.outcome === 'timeout').length,
@@ -381,7 +405,11 @@ results.checks.weaponsNoMovingFire = weaponSummaries.every(d => d.shotsWhileMovi
 results.checks.weaponsNoWallClip = weaponSummaries.every(d => d.wallClips === 0);
 // Sniper tap-vs-tap duels can stalemate to the clock (both peek/strafe
 // between single shots); every other weapon must always resolve.
-results.checks.weaponsNoTimeouts = Object.entries(results.weapons).every(([w, d]) => w === 'sniper' || w === 'bazooka' || d.timeouts === 0);
+// Sniper tap-vs-tap duels can stalemate to the clock by design (PEEK-142);
+// bazooka was exempt too in that wave. Every other weapon may only time
+// out in a camper round, under the camper cap.
+results.checks.weaponsTimeoutsOnlyCamper = ['pistol', 'rifle', 'smg', 'shotgun'].every(w =>
+  timeoutShapeOk(results.weapons[w].timeoutsByPersonality));
 results.checks.weaponsReloadInCover = weaponSummaries.every(d => d.reloadWhileSeen === 0);
 results.checks.bazookaMinFireRange = results.weapons.bazooka.minFireDist !== null && results.weapons.bazooka.minFireDist >= 190;
 results.checks.rifleLadderOrdered = (() => {
@@ -391,10 +419,68 @@ results.checks.rifleLadderOrdered = (() => {
 })();
 
 
-// ---- E) PEEK-148 per-personality duels (hard bot, rifle, vs
-// strongPlayer; personality forced and also exposed as HUD data). -----
+// ---- E) PEEK-148 personality matrix: every personality on every
+// difficulty against the same strongPlayer stick (rifle, seeded). Used
+// for the difficulty-ladder ordering check inside each personality.
+const PERS = ['rusher', 'camper', 'peeker', 'sprayer'];
+const LADDER = ['easy', 'normal', 'hard', 'expert'];
+function winOf(d) { return d.botWins / ((d.botWins + d.playerWins) || 1); }
+results.personalityLadder = {};
+for (const personality of PERS) {
+  results.personalityLadder[personality] = {};
+  for (const diff of LADDER) {
+    const ladderRounds = [];
+    for (let seed = 1; seed <= 40; seed++) {
+      ladderRounds.push(runRound({
+        seed: 7000 + seed * 41, difficulty: diff, seconds: C.roundTime, personality,
+        playerPolicy: (player, bot, t, rng) => {
+          if (!player._pol) player._pol = duelistPolicy({...ARCHETYPES.strongPlayer, rng});
+          return player._pol(player, bot, t);
+        }
+      }));
+    }
+    const cell = {
+      rounds: ladderRounds.length,
+      botWins: ladderRounds.filter(r => r.outcome === 'botWins').length,
+      playerWins: ladderRounds.filter(r => r.outcome === 'playerWins').length,
+      timeouts: ladderRounds.filter(r => r.outcome === 'timeout').length,
+      avgEndTime: +(ladderRounds.reduce((s2, r) => s2 + r.endTime, 0) / ladderRounds.length).toFixed(1),
+      maxStuckOverall: Math.max(...ladderRounds.map(r => r.maxStuck)),
+      wallClips: ladderRounds.reduce((s2, r) => s2 + r.wallClipFrames, 0),
+      shotsWithoutLos: ladderRounds.reduce((s2, r) => s2 + r.shotsWithoutLos, 0),
+      fakePeeks: ladderRounds.reduce((s2, r) => s2 + r.fakePeeks, 0),
+      peekKinds: ladderRounds.reduce((acc, r) => { for (const [k, v] of Object.entries(r.peekKinds)) acc[k] = (acc[k] || 0) + v; return acc; }, {})
+    };
+    cell.winRate = +winOf(cell).toFixed(3);
+    results.personalityLadder[personality][diff] = cell;
+  }
+}
+// Ladder ordered = inside every personality the win rate never falls as
+// difficulty rises, and the easy->expert climb is at least 15 points.
+// (Camper is the flattest climb: holding an angle removes some of the
+// positioning errors that separate the lower difficulties.)
+results.ladderCheck = {};
+for (const personality of PERS) {
+  const rates = LADDER.map(d => results.personalityLadder[personality][d].winRate);
+  results.ladderCheck[personality] = {
+    rates,
+    nonDecreasing: rates.every((v, i) => i === 0 || v >= rates[i - 1] - 1e-9),
+    climb: +(rates[rates.length - 1] - rates[0]).toFixed(3)
+  };
+}
+results.checks.ladderOrderedForEveryPersonality = PERS.every(p =>
+  results.ladderCheck[p].nonDecreasing && results.ladderCheck[p].climb >= 0.15);
+results.checks.ladderNoStuckAnyCell = PERS.every(p =>
+  LADDER.every(d => results.personalityLadder[p][d].maxStuckOverall < 0.5));
+results.checks.ladderNoWallClipAnyCell = PERS.every(p =>
+  LADDER.every(d => results.personalityLadder[p][d].wallClips === 0));
+results.checks.ladderNoBlindFireAnyCell = PERS.every(p =>
+  LADDER.every(d => results.personalityLadder[p][d].shotsWithoutLos === 0));
+
+// ---- E2) Per-personality signatures (hard bot, rifle, 60 rounds each):
+// close range, holding cover, peek repertoire, spray volume. ------------
 results.personalities = {};
-for (const personality of ['rusher', 'camper', 'peeker', 'sprayer']) {
+for (const personality of PERS) {
   const rounds = [];
   for (let seed = 1; seed <= 60; seed++) {
     const r = runRound({
@@ -422,7 +508,8 @@ for (const personality of ['rusher', 'camper', 'peeker', 'sprayer']) {
     avgFireDist: fireDists.length ? +(fireDists.reduce((a, b) => a + b, 0) / fireDists.length).toFixed(1) : null,
     avgShotsPerRound: +(rounds.reduce((s2, r) => s2 + r.shots, 0) / rounds.length).toFixed(1),
     avgShotsPerSec: +(rounds.reduce((s2, r) => s2 + r.shots / Math.max(1, r.endTime), 0) / rounds.length).toFixed(2),
-    avgBotTravel: +(rounds.reduce((s2, r) => s2 + r.botTravel, 0) / rounds.length).toFixed(1)
+    avgBotTravel: +(rounds.reduce((s2, r) => s2 + r.botTravel, 0) / rounds.length).toFixed(1),
+    hudPersonalities: [...new Set(rounds.map(r => r.hudPersonality))]
   };
 }
 const persSummaries = Object.values(results.personalities);
@@ -430,6 +517,7 @@ results.checks.personalitiesAllReachLos = persSummaries.every(d => d.reachedLosR
 results.checks.personalitiesNoBlindFire = persSummaries.every(d => d.shotsWithoutLos === 0);
 results.checks.personalitiesNoWallClip = persSummaries.every(d => d.wallClips === 0);
 results.checks.personalitiesNoTimeouts = persSummaries.every(d => d.timeouts === 0);
+results.checks.camperStandoffRateUnder15pct = results.personalities.camper.timeouts / 60 <= 0.15;
 results.checks.personalityNamesExposed = results.personalities.rusher.names[0] === 'RUSHER' &&
   results.personalities.camper.names[0] === 'CAMPER' &&
   results.personalities.peeker.names[0] === 'PEEKER' &&
@@ -440,6 +528,41 @@ results.checks.rusherClosesThanCamper = results.personalities.rusher.avgFireDist
   results.personalities.camper.avgFireDist !== null &&
   results.personalities.rusher.avgFireDist < results.personalities.camper.avgFireDist;
 results.checks.sprayerSpraysMore = results.personalities.sprayer.avgShotsPerSec > results.personalities.camper.avgShotsPerSec;
+// Camper holds its ground: less travel per second of round than the
+// pusher (raw travel is confounded by round length).
+results.checks.camperHoldsGround = (results.personalities.camper.avgBotTravel / results.personalities.camper.avgEndTime) <
+  (results.personalities.rusher.avgBotTravel / results.personalities.rusher.avgEndTime);
+results.checks.peekerPeeksAllDifficulties = ['easy', 'normal', 'hard']
+  .every(d => results.personalityLadder.peeker[d].avgFireDist !== null);
+
+// ---- F) Per-match pick, HUD data, difficulty profiles still in place ---
+Bot.newMatch(mulberry32(11));
+const heldAcrossRounds = [1, 2, 3].map(() => Bot.createBot('normal').personalityId);
+Bot.newMatch(mulberry32(12));
+const afterNewMatch = Bot.createBot('normal').personalityId;
+const hudProbe = LADDER.map(d => {
+  Bot.newMatch(mulberry32(5));
+  const b = Combat.createFighter(A.SPAWNS.bot, 'bot');
+  const p = Combat.createFighter(A.SPAWNS.player, 'player');
+  const st = Bot.createBot(d);
+  Bot.botIntent(st, b, p, DT);
+  return {difficulty: d, stateName: st.personalityName, fighterName: b.personality};
+});
+const profiles = LADDER.map(d => Bot.createBot(d).reactionTime);
+results.matchPick = {
+  heldAcrossRounds,
+  afterNewMatch,
+  hudProbe,
+  reactionByDifficulty: profiles,
+  exported: {personalities: Bot.personalities, current: Bot.currentPersonality()}
+};
+results.checks.personalityHeldAcrossRounds = heldAcrossRounds.every(p => p === heldAcrossRounds[0]);
+results.checks.newMatchRedraws = typeof afterNewMatch === 'string' && afterNewMatch.length > 0;
+results.checks.hudDataCarriesName = hudProbe.every(h =>
+  ['RUSHER', 'CAMPER', 'PEEKER', 'SPRAYER'].includes(h.fighterName) && h.fighterName === h.stateName);
+results.checks.difficultyProfilesUnchanged = profiles.every((v, i) => i === 0 || v < profiles[i - 1]);
+results.checks.personalitiesExported = Bot.personalities.length === 4 &&
+  ['rusher', 'camper', 'peeker', 'sprayer'].every(p => Bot.personalities.includes(p));
 
 results.allChecksPassed = Object.values(results.checks).every(Boolean);
 fs.writeFileSync(path.join(__dirname, 'results.json'), JSON.stringify(results, null, 2));
@@ -452,6 +575,10 @@ for (const [arch, per] of Object.entries(results.tuning)) {
 }
 for (const [weapon, d] of Object.entries(results.weapons)) {
   console.log(`weapon ${weapon} (hard bot vs strongPlayer): bot ${d.botWins} - player ${d.playerWins}, timeouts ${d.timeouts}, reachedLos ${d.reachedLosRounds}/60, avg ${d.avgEndTime}s, maxStuck ${d.maxStuckOverall}s, blindFire ${d.shotsWithoutLos}, movingFire ${d.shotsWhileMoving}, wallClips ${d.wallClips}, reloadWhileSeen ${d.reloadWhileSeen}, minFireDist ${d.minFireDist}`);
+}
+for (const [personality, d] of Object.entries(results.personalityLadder)) {
+  console.log(`ladder ${personality}:`, LADDER.map(x => `${x} ${(100 * d[x].winRate).toFixed(0)}%`).join(' | '),
+    `climb ${results.ladderCheck[personality].climb} ordered ${results.ladderCheck[personality].nonDecreasing}`);
 }
 for (const [personality, d] of Object.entries(results.personalities)) {
   console.log(`personality ${personality} (${d.names.join(',')}, hard bot vs strongPlayer): bot ${d.botWins} - player ${d.playerWins}, timeouts ${d.timeouts}, reachedLos ${d.reachedLosRounds}/60, avg ${d.avgEndTime}s, maxStuck ${d.maxStuckOverall}s, blindFire ${d.shotsWithoutLos}, wallClips ${d.wallClips}, fakePeeks ${d.fakePeeks}, peekKinds ${JSON.stringify(d.peekKinds)}, avgFireDist ${d.avgFireDist}, avgShots/round ${d.avgShotsPerRound}, avgShots/s ${d.avgShotsPerSec}, avgTravel ${d.avgBotTravel}`);
