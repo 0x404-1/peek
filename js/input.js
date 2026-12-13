@@ -71,7 +71,7 @@
  * from its own start (both are drawn). Knob follows the thumb clamped to
  * the ring, recentres on release. Movement is analog: 8px deadzone, full
  * tilt (56px) = full speed, small tilt walks, direction never snaps, and
- * the reported move eases toward the stick target (~45ms) so starts and
+ * the reported move eases toward the stick target (PEEK-150: ~22ms up, ~10ms stop) so starts and
  * stops feel light. Aim fires past 14px. Phone diagnosis fixes: no more
  * garbage vectors when the orientation changes mid-touch (releaseAll),
  * touchcancel already released sticks, and compatibility mouse events
@@ -411,9 +411,11 @@
       }
     }
 
-    /* PEEK-136: smooth acceleration for stick input — ease the reported
+    /* PEEK-136 smooth acceleration, retuned by PEEK-150: ease the reported
      * move toward the raw target with a frame-rate-independent exponential
-     * blend (~45ms), so starts/stops feel light instead of snap/on-snap-off.
+     * blend — ~22ms speeding up, ~10ms slowing/stopping, so starts still
+     * feel light but release/direction-change no longer slide like ice
+     * (combat velocity ramps underneath at MOVE_ACCEL/MOVE_FRICTION).
      * Keyboard stays fully digital (press and release snap instantly) and
      * callers that pass no dt get the raw target (back-compat for tests). */
     if (analog) s.moveAnalog = true;
@@ -421,7 +423,10 @@
     if (typeof dt !== 'number' || !(dt > 0) || !s.moveAnalog) {
       s.moveSm.x = mx; s.moveSm.y = my;
     } else {
-      var ease = 1 - Math.exp(-dt / 0.045);
+      var curMag = Math.hypot(s.moveSm.x, s.moveSm.y);
+      var tgtMag = Math.hypot(mx, my);
+      var tau = tgtMag >= curMag ? 0.022 : 0.01;
+      var ease = 1 - Math.exp(-dt / tau);
       s.moveSm.x += (mx - s.moveSm.x) * ease;
       s.moveSm.y += (my - s.moveSm.y) * ease;
       /* settle exactly once close enough — keeps the reported vector
