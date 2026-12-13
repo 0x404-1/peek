@@ -1,0 +1,99 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-122 touch HUD checks</title>
+<style>
+body{margin:0;background:#071321;color:white;font:15px monospace}
+pre{white-space:pre-wrap;font-size:13px;margin:3px}
+iframe{border:0;width:844px;height:390px}
+section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:1200px;margin:auto;gap:4px}
+img{width:100%;display:block}
+</style>
+<section></section>
+<pre>Loading…</pre>
+<iframe src="../../../index.html"></iframe>
+<script>
+const game = document.querySelector('iframe');
+const log = document.querySelector('pre');
+window.onerror = e => log.textContent += '\nFAIL ' + e;
+game.onload = () => {
+  const w = game.contentWindow, P = w.PEEK;
+  const canvas = w.document.querySelector('canvas');
+  const ctx = canvas.getContext('2d'), rect = canvas.getBoundingClientRect();
+  const zones = P.input.buttons;
+  const fillText = ctx.fillText.bind(ctx);
+  const labels = [];
+  ctx.fillText = (str,...args) => {
+    labels.push(str);
+    fillText(str,...args);
+  };
+  let next, now = w.performance.now();
+  function tick(n=1) {
+    while (n--) {
+      labels.length=0;
+      next(now+=50);
+    }
+  }
+  function check(ok, label) {
+    if (!ok) throw Error(label);
+    log.textContent += '  ✓ '+label;
+  }
+  function take(name) {
+    const img = document.createElement('img');
+    img.src=canvas.toDataURL();
+    img.alt=name;
+    document.querySelector('section').append(img);
+  }
+  function touch(type,x,y) {
+    const finger = new w.Touch({identifier:1,target:canvas,
+      clientX:rect.left+x*rect.width/960,clientY:rect.top+y*rect.height/540});
+    canvas.dispatchEvent(new w.TouchEvent(type,{changedTouches:[finger],bubbles:true,cancelable:true}));
+  }
+  function press(id, label) {
+    const b = zones.find(z=>z.id===id);
+    touch('touchstart',b.x+b.w/2,b.y+b.h/2);
+    tick();
+    const pixel=()=>ctx.getImageData(b.x+5,b.y+5,1,1).data[1];
+    check(b.pressed && pixel()===239 && labels.includes(label),id);
+    take(id);
+    touch('touchend',b.x,b.y);
+    tick();
+    check(!b.pressed && pixel()!==239,'release');
+  }
+  function run() {
+    log.textContent='844 × 390';
+    tick();
+    canvas.dispatchEvent(new w.PointerEvent('pointerdown',{pointerType:'touch',bubbles:true,
+      clientX:rect.left+rect.width/2,clientY:rect.top+rect.height*336/540}));
+    tick();
+    check(labels.includes('PAUSE') && zones.every(b=>b.y>=58),'clear status bar');
+    tick(60);
+    touch('touchstart',700,270);
+    touch('touchmove',775,270);
+    tick();
+    touch('touchend',775,270);
+    tick();
+    press('reload','RELOAD');
+    check(labels.includes('RELOADING'),'reload started');
+    press('mute','UNMUTE');
+    press('pause','RESUME');
+    check(labels.includes('PAUSED') && labels.includes('RESUME'),'paused');
+    w.dispatchEvent(new w.KeyboardEvent('keydown',{code:'KeyP'}));
+    tick();
+    check(!labels.includes('RELOAD') && !labels.includes('PAUSED'),'keyboard');
+    touch('touchstart',200,350);
+    tick();
+    touch('touchend',200,350);
+    tick();
+    check(labels.includes('PAUSE'),'between taps');
+    canvas.dispatchEvent(new w.PointerEvent('pointermove',{pointerType:'mouse',bubbles:true}));
+    tick();
+    check(!labels.includes('RELOAD') && !labels.includes('PAUSE') && !labels.includes('UNMUTE'),'mouse');
+    take('desktop');
+    game.hidden=true;
+  }
+  w.requestAnimationFrame = fn => {
+    if (!next) setTimeout(run,0);
+    next=fn;
+  };
+};
+</script>

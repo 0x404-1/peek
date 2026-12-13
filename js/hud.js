@@ -99,6 +99,84 @@
     }
   }
 
+  // pointerMode returns to none/mouse between touches. Keep the controls
+  // available for the next thumb press, including on hybrid devices.
+  let touchUI = window.matchMedia?.('(pointer: coarse)').matches ??
+    (window.navigator?.maxTouchPoints > 0);
+  function pointer(e) {
+    if (e.pointerType === 'mouse' || e.pointerType === 'touch') {
+      touchUI = e.pointerType === 'touch';
+    }
+  }
+  window.addEventListener?.('pointerdown', pointer);
+  window.addEventListener?.('pointermove', pointer);
+  window.addEventListener?.('touchstart', () => { touchUI = true; }, {passive: true});
+  window.addEventListener?.('keydown', () => { touchUI = false; });
+
+  function buttonIcon(ctx, id, paused, muted) {
+    if (id === 'pause') {
+      if (paused) {
+        ctx.beginPath();
+        ctx.moveTo(-6, -9);
+        ctx.lineTo(9, 0);
+        ctx.lineTo(-6, 9);
+        ctx.fill();
+      } else {
+        ctx.fillRect(-7, -8, 5, 16);
+        ctx.fillRect(2, -8, 5, 16);
+      }
+    } else if (id === 'mute') {
+      ctx.beginPath();
+      ctx.moveTo(-11, -4);
+      ctx.lineTo(-7, -4);
+      ctx.lineTo(0, -9);
+      ctx.lineTo(0, 9);
+      ctx.lineTo(-7, 4);
+      ctx.lineTo(-11, 4);
+      ctx.fill();
+      ctx.beginPath();
+      if (muted) {
+        ctx.moveTo(4, -4);
+        ctx.lineTo(11, 4);
+        ctx.moveTo(4, 4);
+        ctx.lineTo(11, -4);
+      } else {
+        ctx.arc(-2, 0, 10, -.8, .8);
+      }
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, 1.8 * Math.PI);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(1, -4);
+      ctx.lineTo(9, -2);
+      ctx.lineTo(9, -10);
+      ctx.fill();
+    }
+  }
+
+  function buttons(ctx, s) {
+    const paused = s.phase === 'paused';
+    for (const b of P.input.buttons) {
+      const pressed = b.pressed || b.justPressed;
+      const label = b.id === 'pause' ? (paused ? 'RESUME' : 'PAUSE') :
+        b.id === 'mute' ? (s.muted ? 'UNMUTE' : 'MUTE') : 'RELOAD';
+      ctx.save();
+      box(ctx, b.x, b.y, b.w, b.h, pressed ? mint : '#091927df');
+      ctx.strokeStyle = pressed ? white : '#7796ab';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(b.x+1, b.y+1, b.w-2, b.h-2);
+      ctx.translate(b.x+b.w/2, b.y+b.h/2 + (pressed ? 1 : 0));
+      text(ctx, label, 0, 12, 12, pressed ? ink : white);
+      ctx.translate(0, -8);
+      ctx.strokeStyle = ctx.fillStyle = pressed ? ink : mint;
+      ctx.lineWidth = 2.5;
+      buttonIcon(ctx, b.id, paused, s.muted);
+      ctx.restore();
+    }
+  }
+
   function draw(ctx, s) {
     P.effects?.track?.(s);
     if (s.phase === 'title') return title(ctx, s.muted);
@@ -107,7 +185,10 @@
     if (s.phase === 'play' && (nearHud(s.player) || nearHud(s.bot))) ctx.globalAlpha = .42;
     status(ctx, s);
     ctx.restore();
-    if (s.phase === 'play') return sticks(ctx);
+    const touch = touchUI && P.input?.buttons?.length;
+    if (s.phase === 'play') sticks(ctx);
+    if (touch && (s.phase === 'play' || s.phase === 'countdown')) buttons(ctx, s);
+    if (s.phase === 'play') return;
     if (s.phase === 'countdown') {
       text(ctx, Math.ceil(s.countdown), 480, 275, 78, mint);
       return;
@@ -117,12 +198,13 @@
     const paused = s.phase === 'paused';
     const label = paused ? 'PAUSED' : !diff ? 'DRAW' :
       (match ? 'MATCH' : 'ROUND') + (diff > 0 ? ' WON' : ' LOST');
-    const hint = paused ? 'P or Esc to resume' : match ? 'Tap or press Enter to choose a rematch' :
+    const hint = paused ? (touch ? 'Tap RESUME to continue' : 'P or Esc to resume') : match ? 'Tap or press Enter to choose a rematch' :
       'Next round in ' + Math.ceil(s.countdown);
     box(ctx, 0, 58, 960, 421, '#050b1355');
     box(ctx, 0, 199, 960, 142, '#071321ef');
     text(ctx, label, 480, 250, 46, paused || !diff ? white : diff > 0 ? mint : red);
     text(ctx, hint, 480, 303, 21, dim);
+    if (paused && touch) buttons(ctx, s);
   }
   P.hud = {draw, titleChoice};
 })(window.PEEK);
