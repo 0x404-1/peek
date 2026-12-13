@@ -5,6 +5,7 @@
   const {config: c, combat, arena, hud, audio, effects, input, bot} = P;
   canvas.width = c.W;
   canvas.height = c.H;
+  input?.init?.(canvas);
   const spawns = arena?.SPAWNS || {player: {x: 100, y: 270}, bot: {x: 860, y: 270}};
   const s = {phase: 'title', difficulty: 'normal', muted: false, score: {player: 0, bot: 0}};
   const bullets = [];
@@ -51,7 +52,7 @@
 
   function play(dt) {
     const events = [];
-    const intent = typeof input?.intent === 'function' ? input.intent(s.player) : input?.intent;
+    const intent = input?.intent;
     const opponent = bot?.botIntent?.(brain, s.bot, s.player, dt);
     combat.updateFighter(s.player, intent, dt, bullets, events);
     combat.updateFighter(s.bot, opponent, dt, bullets, events);
@@ -69,14 +70,18 @@
     audio?.play?.('round');
   }
 
+  // The PEEK-101 preview exposes a plain one-shot flag without the input API.
+  function consumeStubPause() {
+    const flag = input && Object.getOwnPropertyDescriptor(input, 'pausePressed');
+    return flag?.value === true && flag.configurable && delete input.pausePressed;
+  }
+
   function update(dt) {
-    if (input?.mutePressed) {
-      input.mutePressed = false;
+    if (input?.consumeMute?.()) {
       audio?.toggleMute?.();
       s.muted = !s.muted;
     }
-    if (input?.pausePressed) {
-      input.pausePressed = false;
+    if (input?.consumePause?.() ?? consumeStubPause()) {
       if (s.phase === 'paused') s.phase = resumePhase;
       else if (['countdown', 'play'].includes(s.phase)) {
         resumePhase = s.phase;
@@ -159,9 +164,12 @@
   }
 
   function frame(now) {
-    update(Math.min(0.05, (now - (previous ?? now)) / 1000));
+    const dt = Math.min(0.05, (now - (previous ?? now)) / 1000);
     previous = now;
+    input?.update?.(dt, s.player);
+    update(dt);
     draw();
+    input?.endFrame?.();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
