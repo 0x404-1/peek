@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Idle browser frame baseline</title>
+<pre>Measuring idle requestAnimationFrame intervals…</pre>
+<script>
+const surface = document.createElement("canvas");
+surface.width = 960; surface.height = 540;
+const ctx = surface.getContext("2d");
+const paint = location.search === "?paint";
+if (paint) document.body.append(surface);
+const output = document.querySelector('pre');
+let first, count=0;
+function frame(t) {
+  if (paint) {
+    ctx.fillStyle = count % 2 ? "#101c29" : "#112030";
+    ctx.fillRect(0,0,960,540);
+  }
+  if (first === undefined) first=t;
+  else if (++count===30) {
+    output.textContent = (paint ? '30 solid canvas intervals over ' : '30 idle intervals over ')+(t-first).toFixed(1)+' ms, '+
+      (30000/(t-first)).toFixed(1)+' fps';
+    return;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
