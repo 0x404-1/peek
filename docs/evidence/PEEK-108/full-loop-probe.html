@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PEEK-108 full-loop probe</title>
+<style>body{background:#101c29;color:#57efce}pre{font:12px monospace}</style>
+<pre id="out">PEEK-108 full-loop probe
+</pre>
+<canvas></canvas>
+<script src="../../../js/config.js"></script>
+<script src="../../../js/arena.js"></script>
+<script src="../../../js/combat.js"></script>
+<script src="../../../js/bot.js"></script>
+<script src="../../../js/input.js"></script>
+<script>
+  window.__errors = [];
+  window.addEventListener('error', e => __errors.push(String(e.message || e)));
+  let frame, now = 0;
+  window.requestAnimationFrame = fn => { frame = fn; };
+  let toggles = 0, state = null;
+  PEEK.hud = {draw(ctx, s){ state = s; window.__state = s; }, titleChoice: () => 'normal'};
+  PEEK.audio = {play(){}, toggleMute(){ toggles++; }};
+  PEEK.effects = {spawn(){}, update(){}, draw(){}};
+</script>
+<script src="../../../js/main.js"></script>
+<script>
+  const out = document.querySelector('#out');
+  const log = s => { out.textContent += s + '\n'; };
+  const phases = [];
+  let lastPhase = null, roundStarts = 0, maxTimer = 0, minTimer = 60;
+  const seenScores = new Set();
+
+  frame(now);
+  phases.push(state.phase);
+  lastPhase = state.phase;
+  window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}));
+  const MAX = 8000; // 400s of 50ms frames
+  let i = 0;
+  for (; i < MAX; i++) {
+    frame(now += 50);
+    if (!state) continue;
+    if (state.phase !== lastPhase) {
+      phases.push(state.phase);
+      if (state.phase === 'countdown' && lastPhase === 'roundEnd') roundStarts++;
+      lastPhase = state.phase;
+    }
+    if (state.phase === 'play') {
+      maxTimer = Math.max(maxTimer, state.timer);
+      minTimer = Math.min(minTimer, state.timer);
+    }
+    seenScores.add(state.score.player + '-' + state.score.bot);
+    if (state.phase === 'matchEnd') break;
+  }
+
+  log('frames=' + (i + 1) + ' gameSeconds=' + ((i + 1) * 0.05).toFixed(1));
+  log('finalPhase=' + state.phase + ' score=' + state.score.player + '-' + state.score.bot);
+  log('phases=' + phases.join('>'));
+  log('roundTransitions=' + roundStarts + ' scoresSeen=' + [...seenScores].join(','));
+  log('playTimerRange=' + minTimer.toFixed(2) + '..' + maxTimer.toFixed(2));
+  log('timerNow=' + (state.timer || 0).toFixed(2) + ' muted=' + state.muted + ' mutedToggles=' + toggles);
+  log('alive=' + state.player.alive + '/' + state.bot.alive + ' hp=' + state.player.hp + '/' + state.bot.hp);
+  log('errors=' + JSON.stringify(__errors));
+  log('RESULT=' + ((state.phase === 'matchEnd' && state.score.bot === 5 && state.score.player === 0 &&
+                    __errors.length === 0 && phases[0] === 'title' && phases.includes('countdown') &&
+                    phases.includes('play') && phases.includes('roundEnd')) ? 'PASS' : 'FAIL'));
+</script>

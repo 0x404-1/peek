@@ -1,0 +1,29 @@
+PEEK-103 exact-commit simulation proof
+Commit: 1deb9297ba7040afb1da2defec1b3419106d3908
+Command: node docs/evidence/PEEK-103/simulate.js
+
+Canonical (sorted-key, compact) SHA-256 committed results.json: d2ace5b7c50402d1e510183b8874863ad29a671de9eb91646aecc5c184aceecd
+Canonical (sorted-key, compact) SHA-256 exact-commit rerun : d2ace5b7c50402d1e510183b8874863ad29a671de9eb91646aecc5c184aceecd
+JSON equal: True
+allChecksPassed: True
+checks:
+  hiddenBotNeverFiredWithoutLoS: True
+  hiddenBotNeverFiredWhileMoving: True
+  hiddenMaxStuckUnder2s: True
+  hiddenPeeked: True
+  noInstant180: True
+  reactionDelayRespected: True
+  duelsNoWallhackShots: True
+  duelsNoMovingShots: True
+  duelsNoStuckOver2s: True
+  duelsBeatableOnNormal: True
+duelsNormal: 8 runs
+outcomes: ['botWins', 'playerWins']
+
+Tail of rerun:
+}
+
+ALL CHECKS PASSED
+
+Note: on-disk results.json is pretty-printed; the rerun is compact. The
+canonical hashes above and JSON equality are the authoritative comparison.

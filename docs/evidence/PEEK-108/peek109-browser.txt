@@ -1,0 +1,32 @@
+PEEK-109 browser harness — headless Chrome (--headless=new --dump-dom --virtual-time-budget=6000)
+
+===== 112f99d  PEEK-109 Wire frame input and toggles; docs/evidence/PEEK-109/ =====
+PEEK-109 • Browser input checks
+PASS Enter starts play after countdown
+PASS KeyW moves player
+PASS KeyA moves player
+PASS KeyS moves player
+PASS KeyD moves player
+PASS mouse aims up and fires
+PASS pause and mute ignore repeats
+PASS Escape resumes and M unmutes once
+PASS twin-stick moves right, aims down and fires
+PASS releasing both sticks stops movement and fire
+PASS R starts reload and endFrame clears the edge
+
+
+===== e528056  Merge pull request #6 from 0x404-1/peek-102 =====
+PEEK-109 • Browser input checks
+PASS Enter starts play after countdown
+PASS KeyW moves player
+PASS KeyA moves player
+PASS KeyS moves player
+PASS KeyD moves player
+PASS mouse aims up and fires
+PASS pause and mute ignore repeats
+PASS Escape resumes and M unmutes once
+PASS twin-stick moves right, aims down and fires
+PASS releasing both sticks stops movement and fire
+PASS R starts reload and endFrame clears the edge
+
+
