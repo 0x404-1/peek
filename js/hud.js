@@ -17,7 +17,36 @@
     name, x: 288 + 198 * i, y: 384, w: 186, h: 48
   }));
 
+  // PEEK-141: title-screen weapon choice. Feel lines are presentation copy;
+  // every live stat stays in PEEK.config.weapons (PEEK-140) — the HUD never
+  // owns combat numbers. Selection persists for the session; the bot mirrors
+  // the player's weapon each match (main.js spawns both with this choice).
+  const WEAPONS = [
+    {name: 'pistol', feel: 'Steady, mild kick'},
+    {name: 'rifle', feel: 'All-round auto, trustworthy'},
+    {name: 'smg', feel: 'Fast spray, light hits'},
+    {name: 'shotgun', feel: 'Six-pellet blast up close'},
+    {name: 'sniper', feel: 'One shot, one kill'},
+    {name: 'bazooka', feel: 'Two rockets, big splash'}
+  ];
+  let weapon = 'rifle';
+  const weaponChoices = WEAPONS.map((w, i) => ({
+    name: w.name, feel: w.feel, x: 16 + 156 * i, y: 453, w: 148, h: 52
+  }));
+  function setWeapon(name) {
+    if (WEAPONS.some(w => w.name === name)) weapon = name;
+    return weapon;
+  }
+  function weaponChoice() { return weapon; }
+  function weaponList() { return WEAPONS.map(w => w.name); }
+
   function titleChoice(x, y) {
+    const wb = weaponChoices.find(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+    if (wb) {                               // a weapon pick is not a match start
+      weapon = wb.name;
+      P.audio.play('click');
+      return undefined;
+    }
     const mb = mapChoices.find(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
     if (mb) {
       map = mb.name;
@@ -78,9 +107,23 @@
       text(ctx, b.name.toUpperCase(), b.x + b.w/2, b.y + 19, 19, sel ? white : dim);
       if (sel) text(ctx, 'ACTIVE', b.x + b.w/2, b.y + 37, 11, mint);
     }
-    text(ctx, 'Left thumb move     /     Right thumb aim and fire', 480, 448, 18);
-    text(ctx, 'Stop to shoot straight     /     First to 5', 480, 482, 17, dim);
-    text(ctx, 'WASD move  /  Mouse aim and fire  /  R reload  /  P pause  /  M ' + (muted ? 'unmute' : 'mute'), 480, 512, 20, dim);
+    // PEEK-141: weapon row — keyboard 1-6 or tap; selected is lit.
+    text(ctx, 'CHOOSE WEAPON · KEYS 1-6 OR TAP', 480, 443, 13, dim);
+    for (const wb of weaponChoices) {
+      const sel = wb.name === weapon;
+      const key = weaponList().indexOf(wb.name) + 1;
+      box(ctx, wb.x, wb.y, wb.w, wb.h, sel ? mint : '#0d1c2c');
+      box(ctx, wb.x, wb.y + wb.h - 4, wb.w, 4, sel ? '#28a999' : '#44617a');
+      box(ctx, wb.x + 5, wb.y + 5, 16, 14, sel ? '#28a999' : '#22374b');
+      text(ctx, String(key), wb.x + 13, wb.y + 12, 10, sel ? ink : white);
+      text(ctx, wb.name.toUpperCase(), wb.x + wb.w / 2, wb.y + 24, 17, sel ? ink : white);
+      text(ctx, wb.feel, wb.x + wb.w / 2, wb.y + 40, 10, sel ? '#083b31' : dim);
+    }
+    // PEEK-124 phone-readability contract: the WASD controls line stays >= 20px.
+    text(ctx, 'Left stick move · Bot mirrors your weapon · Stop to shoot straight · First to ' + c.winRounds,
+      480, 517, 15, dim);
+    text(ctx, 'WASD · Mouse or right stick aim+fire · R reload · P pause · M ' + (muted ? 'unmute' : 'mute'),
+      480, 533, 20, dim);
   }
 
   function status(ctx, s) {
@@ -119,18 +162,27 @@
 
   function ammo(ctx, s) {
     const p = s.player;
+    // PEEK-141: live magazine and reload stats come from the weapon profile
+    // (PEEK-140); fighters without a weapon keep the legacy board values.
+    const w = c.weapons[p.weapon] || c;
+    const rockets = p.weapon === 'bazooka';
     let x = 480;
     if (blocksAmmo(p, x) || blocksAmmo(s.bot, x)) {
       x = blocksAmmo(p, 240) || blocksAmmo(s.bot, 240) ? 720 : 240;
     }
     box(ctx, x - 84, 494, 168, 38, '#06101e99');
+    text(ctx, rockets ? 'BAZOOKA' : p.weapon ? p.weapon.toUpperCase() : 'AMMO',
+      x - 76, 506, 11, mint, 'left');
     if (p.reloading) {
-      text(ctx, 'RELOADING', x, 508, 18, mint);
-      box(ctx, x - 74, 523, 148 * (1 - p.reloading/c.reloadTime), 4, mint);
+      text(ctx, 'RELOADING', x + 76, 506, 11, '#abc0d5', 'right');
+      box(ctx, x - 76, 522, 152 * (1 - p.reloading / w.reloadTime), 5, mint);
     } else {
-      text(ctx, p.ammo + ' / ' + c.mag, x - 46, 514, 19, p.ammo <= 5 ? red : white);
-      for (let i = 0; i < c.mag; i++) {
-        box(ctx, x - 13 + i*3, 506, 2, 14, i < p.ammo ? mint : '#526980');
+      text(ctx, p.ammo + ' / ' + w.mag + (rockets ? ' rockets' : ''),
+        x + 76, 506, 12, p.ammo <= Math.min(5, w.mag) ? red : white, 'right');
+      const pitch = Math.min(4, 152 / w.mag);
+      for (let i = 0; i < w.mag; i++) {
+        box(ctx, x + 76 - (w.mag - i) * pitch + (pitch - 2), 517, 2, 13,
+          i < p.ammo ? mint : '#526980');
       }
     }
   }
@@ -389,5 +441,5 @@
     text(ctx, label, 480, center - 20, 46, !diff ? white : diff > 0 ? mint : red);
     text(ctx, 'Next round in ' + Math.ceil(s.countdown), 480, center + 33, 21, dim);
   }
-  P.hud = {draw, titleChoice, menuChoice, setTouchDebug};
+  P.hud = {draw, titleChoice, menuChoice, setTouchDebug, setWeapon, weaponChoice, weaponList};
 })(window.PEEK);

@@ -7,7 +7,7 @@
   canvas.height = c.H;
   input?.init?.(canvas);
   const spawns = arena?.SPAWNS || {player: {x: 100, y: 270}, bot: {x: 860, y: 270}};
-  const s = {phase: 'title', difficulty: 'normal', muted: false};
+  const s = {phase: 'title', difficulty: 'normal', muted: false, weapon: 'rifle'};
   const bullets = [];
   let brain, resumePhase, previous;
   const stopDuration = .034, shakeDuration = .115, aimLength = 74;
@@ -27,8 +27,9 @@
   }
 
   function resetRound() {
-    s.player = combat.createFighter(spawns.player, 'player');
-    s.bot = combat.createFighter(spawns.bot, 'bot');
+    // PEEK-141: fair duel — the bot mirrors the player's weapon this wave.
+    s.player = combat.createFighter(spawns.player, 'player', s.weapon);
+    s.bot = combat.createFighter(spawns.bot, 'bot', s.weapon);
     s.timer = c.roundTime;
     s.bothDown = false;
     s.countdown = 3;
@@ -49,6 +50,8 @@
 
   function startMatch(choice) {
     s.difficulty = choice;
+    // PEEK-141: carry the title weapon selection into the match.
+    if (hud?.weaponChoice) s.weapon = hud.weaponChoice() || s.weapon;
     resetMatch();
     countdown();
   }
@@ -87,7 +90,17 @@
     }
   });
   window.addEventListener('keydown', e => {
-    if (e.repeat || e.key !== 'Enter' || pendingAction) return;
+    if (e.repeat || pendingAction) return;
+    // PEEK-141: keys 1-6 pick the weapon on the title screen.
+    if (s.phase === 'title' && e.key >= '1' && e.key <= '6') {
+      const names = typeof hud?.weaponList === 'function' ? hud.weaponList() : [];
+      if (names[+e.key - 1]) {
+        hud.setWeapon?.(names[+e.key - 1]);
+        audio?.play?.('click');
+      }
+      return;
+    }
+    if (e.key !== 'Enter') return;
     if (s.phase === 'title') startMatch(s.difficulty);
     else if (s.phase === 'matchEnd') returnToTitle();
   });

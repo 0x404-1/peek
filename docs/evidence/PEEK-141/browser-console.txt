@@ -1,0 +1,56 @@
+PEEK-141 browser console captures - headless Chrome, phone size 844x390
+========================================================================
+Setup (pipeline proven in PEEK-136/137/139 evidence):
+  - google-chrome --headless=new --no-sandbox --window-size=844,390
+    --run-all-compositor-stages-before-draw --virtual-time-budget=9000
+    --enable-logging=stderr --v=0
+  - Real DOM input only: PointerEvent taps on the canvas (weapon +
+    difficulty buttons), KeyboardEvent on window (1-6 weapon keys, Enter,
+    R), MouseEvent move/down/up (mouse aim + fire). No PEEK stubs.
+  - window.requestAnimationFrame is shimmed to setTimeout(...,16) BEFORE
+    main.js loads: rAF is not reliably scheduled under virtual time.
+  - At pose time the frame is baked: canvas.toDataURL() into a
+    position:fixed <img> placed at the canvas rect, then the canvas is
+    hidden, so exactly one composited frame is screenshotted.
+  - Headless content box: 539x303 at (153,0) inside the 844x390 viewport
+    (CSS letterboxed 16:9 under the headless dvh quirk) - same phone-size
+    layout as on device.
+  - Lines below are the "[trace]" console.log lines from stderr
+    (quotes stripped).
+
+--- TITLE RUN (?shot=title): tap pistol, key 6, key 3 -> SMG lit ---
+TITLE weapon row visible; selection defaults to rifle
+TAP pistol button -> weaponChoice=pistol
+KEY 6 -> weaponChoice=bazooka
+KEY 3 -> weaponChoice=smg
+TITLE-POSE smg selected for screenshot
+RECT 153,0 539x303
+FRAME-BAKED title weapon row (smg lit)
+DONE title mode
+
+--- MATCH RUN A (?shot=match&bake=ammo): mid-mag SMG ammo HUD ---
+KEY 3 -> weaponChoice=smg
+TAP difficulty easy
+ENTER -> match starting (difficulty normal, bot mirrors SMG)
+ENTER -> match starting (difficulty easy, bot mirrors SMG; 3s countdown, play ~3.8)
+MOUSE-DOWN firing away from bot (phase=play)
+RECT 153,0 539x303
+FRAME-BAKED in-match ammo pose (SMG name + count + pips)
+KEY-R reload started (SMG 1.5s profile reload)
+DONE match mode
+
+--- MATCH RUN B (?shot=match&bake=reload): RELOADING + profile bar ---
+KEY 3 -> weaponChoice=smg
+TAP difficulty easy
+ENTER -> match starting (difficulty normal, bot mirrors SMG)
+ENTER -> match starting (difficulty easy, bot mirrors SMG; 3s countdown, play ~3.8)
+MOUSE-DOWN firing away from bot (phase=play)
+KEY-R reload started (SMG 1.5s profile reload)
+RECT 153,0 539x303
+FRAME-BAKED in-match reload pose (RELOADING + profile bar)
+DONE match mode
+
+Note: the duplicate ENTER line in both match runs is from a harmless leftover
+at(0.80) schedule block in weapon-demo.html at capture time (the second Enter
+arrives during countdown and is ignored; the match started exactly once, on
+easy). weapon-demo.html was cleaned up after these captures.

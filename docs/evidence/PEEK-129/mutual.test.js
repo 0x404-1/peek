@@ -69,7 +69,7 @@ test('mutual KO at 4–4 keeps both scores, shows both falls and starts clean', 
   P.input.intent.firing=firing=false;
   until('countdown');
   score(4,4);
-  assert.equal(state.timer,60);
+  assert.equal(state.timer,45); // PEEK-141: roundTime 60 -> 45
   assert.equal(state.countdown,3);
   assert.equal(shots.length,0);
   assert.equal(markers,0);
