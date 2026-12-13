@@ -27,7 +27,7 @@
 
   function title(ctx, muted) {
     box(ctx, 0, 0, c.W, c.H, '#06101ede');
-    text(ctx, '1 V 1     /     BOT DUEL     /     FIRST TO FIVE', 480, 78, 16, mint);
+    text(ctx, 'Stop. Aim. Fire.', 480, 78, 16, mint);
     ctx.save();
     ctx.translate(480, 166);
     ctx.transform(1, 0, -.15, 1, 0, 0);
@@ -45,9 +45,9 @@
       box(ctx, b.x, b.y + b.h - 4, b.w, 4, normal ? '#28a999' : '#44617a');
       text(ctx, b.level.toUpperCase(), b.x + b.w/2, b.y + 34, 24, normal ? ink : white);
     }
-    text(ctx, 'WASD  Move      Mouse  Aim & fire      R  Reload      P  Pause      M  ' +
-      (muted ? 'Unmute' : 'Mute'), 480, 438, 18);
-    text(ctx, 'Touch     •     Drag left to move     /     Drag right to aim & fire', 480, 475, 17, dim);
+    text(ctx, 'Left thumb move     /     Right thumb aim and fire', 480, 438, 18);
+    text(ctx, 'Stop to shoot straight     /     First to 5', 480, 475, 17, dim);
+    text(ctx, 'WASD move  /  Mouse aim and fire  /  R reload  /  P pause  /  M ' + (muted ? 'unmute' : 'mute'), 480, 508, 15, dim);
   }
 
   function status(ctx, s) {
