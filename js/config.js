@@ -13,7 +13,7 @@ window.PEEK = window.PEEK || {};
     shotgun: profile(.8, 12, 6, 2, .11, .04, .24, [0, .5, -.6, .3], {pellets: 6}),
     sniper: profile(1.2, 100, 5, 2.3, .002, .03, .12, [0, -.4, .7, -.5]),
     bazooka: profile(1, 100, 2, 3.2, .01, .05, .16, [0, .6],
-      {speed: 240, lethalRadius: 48, splashRadius: 112})
+      {speed: 390, lethalRadius: 48, splashRadius: 112})
   });
 
   // Retain the board's legacy scalar fields. Live timings come from weapons.

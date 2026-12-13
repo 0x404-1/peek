@@ -70,7 +70,7 @@ test('rocket travels visibly then kills both nearby fighters at wall', () => {
   updateFighter(f, {...fire, weapon: 'bazooka'}, 0, bullets, events);
   updateFighter(f, {weapon: 'rifle'}, 0, [], []);
   updateBullets(bullets, [f, other], .05, events);
-  assert.equal(bullets[0].x, 202);
+  assert.equal(bullets[0].x, 209.5);
   assert.equal(f.hp, 100);
   for (let i = 0; i < 3; i++) updateBullets(bullets, [f, other], .05, events);
   assert.equal(bullets.length, 0);
