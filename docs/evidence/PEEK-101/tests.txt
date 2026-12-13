@@ -1,0 +1,11 @@
+✔ tap cone, moving spray cap, recovery, reload and arena collision (3.005068ms)
+✔ wall occludes target, swept grazing hit, death once (1.499535ms)
+✔ dummy match, pause, capped frame, first to five and restart (31.093602ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 156.652379
