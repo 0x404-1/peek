@@ -35,6 +35,20 @@
     expert: {reaction: 0.01, aimError: 0.004, turnRate: 7.5, burst: 0.34, strafeTime: [0.35, 0.8], lead: 0.1, settleFloor: 0.25, initialStrafe: 0.04, peekEvery: [1.7, 3.0], memory: 3.0, fakePeekChance: 0.35}
   };
 
+  // PEEK-148 personalities: chosen per match in createBot (or forced via
+  // options.personality), orthogonal to difficulty. HUD reads the name
+  // from bot state (personalityName) — the bot exposes it as data.
+  var PERSONALITIES = {
+    rusher:  {name: 'RUSHER',  desc: 'fast close, pushes the fight'},
+    camper:  {name: 'CAMPER',  desc: 'holds angles from cover'},
+    peeker:  {name: 'PEEKER',  desc: 'wide/narrow and fake peeks'},
+    sprayer: {name: 'SPRAYER', desc: 'long weak-discipline bursts'}
+  };
+  var PERSONALITY_IDS = ['rusher', 'camper', 'peeker', 'sprayer'];
+  // Expert always plays the full peek repertoire (PEEK-131/132); a
+  // PEEKER personality gets the same repertoire at any difficulty.
+  function peekPlayOf(state) { return !!(state.peekPlay || state.difficulty === 'expert'); }
+
   var MEMORY_TIME = 2.0;      // s, remembers last seen position this long
   var LOW_HP = 34;            // retreat/reload threshold (one hit from death)
   var LOW_AMMO = 6;           // retreat/reload when ammo at or below this
@@ -421,7 +435,7 @@
     // exposure), narrow only shoulders past the edge. Candidates still
     // pass the same navPointFree/segClear validation below.
     var widthFactor = 1, widthKind = null;
-    if (state.difficulty === 'expert') {
+    if (peekPlayOf(state)) {
       if (state.pendingSwing) { widthFactor = 1.3; widthKind = 'swing'; }
       else {
         var wr = state.rng();
@@ -474,7 +488,7 @@
     // PEEK-132 (expert only): never repeat the previous peek side when
     // any alternative exists — a readable corner habit gets pre-aimed
     // after once. Swing peeks take the shortest different side.
-    if (state.difficulty === 'expert' && eligible.length) {
+    if (peekPlayOf(state) && eligible.length) {
       var pool = eligible.filter(function (c) { return peekSideKey(c) !== state.lastPeekSide; });
       if (!pool.length) { pool = eligible; state.peekRepeatFallbacks = (state.peekRepeatFallbacks || 0) + 1; }
       if (state.pendingSwing) return pool[0];
@@ -491,6 +505,13 @@
     var key = String(difficulty || 'normal').toLowerCase();
     if (!DIFFICULTIES[key]) key = 'normal';
     var p = DIFFICULTIES[key];
+    var rngFn = (options && typeof options.rng === 'function') ? options.rng : Math.random;
+    var persId = (options && typeof options.personality === 'string' && PERSONALITIES[options.personality.toLowerCase()])
+      ? options.personality.toLowerCase()
+      : PERSONALITY_IDS[Math.floor(rngFn() * PERSONALITY_IDS.length)];
+    var pers = PERSONALITIES[persId];
+    var basePeek = p.peekEvery || [2.5, 5.0];
+    var peekScale = persId === 'rusher' ? 1.6 : persId === 'camper' ? 0.75 : persId === 'peeker' ? 0.7 : 1.1;
     return {
       difficulty: key,
       reactionTime: p.reaction,
@@ -498,10 +519,15 @@
       turnRate: p.turnRate,
       leadFactor: (p.lead !== undefined ? p.lead : LEAD_FACTOR),
       settleFloor: (p.settleFloor !== undefined ? p.settleFloor : 0.35),
-      peekEvery: p.peekEvery || [2.5, 5.0],
+      peekEvery: [basePeek[0] * peekScale, basePeek[1] * peekScale],
+      personalityId: persId,
+      personalityName: pers.name,
+      personalityDesc: pers.desc,
+      personality: {id: persId, name: pers.name, desc: pers.desc},
+      peekPlay: key === 'expert' || persId === 'peeker',
       memoryTime: p.memory || MEMORY_TIME,
       weaponId: 'rifle',         // updated per frame from the fighter
-      rng: (options && typeof options.rng === 'function') ? options.rng : Math.random,
+      rng: rngFn,
       mode: 'patrol',          // patrol | hunt | peek | engage | retreat
       peekPhase: null,         // approach | pause | out | hold | in
       angle: null,             // smoothed aim, seeded from fighter on first use
@@ -567,6 +593,11 @@
       if (state.rng() < 0.3) state.engageTimer = 0.12 + state.rng() * 0.18;
       flipChance = 0.6;
     }
+    // PEEK-148 rhythms: rusher repositions fast, camper settles to hold,
+    // sprayer barely repositions between long bursts.
+    if (state.personalityId === 'rusher') state.engageTimer *= 0.7;
+    else if (state.personalityId === 'camper') state.engageTimer *= 1.3;
+    else if (state.personalityId === 'sprayer') state.engageTimer *= 0.6;
     if (state.rng() < flipChance) state.strafeDir = -state.strafeDir;
   }
   function startBurst(state) {
@@ -580,6 +611,9 @@
     var tac = tacticsOf(state);
     if (tac.burstTime) state.engageTimer = tac.burstTime;
     else state.engageTimer = DIFFICULTIES[state.difficulty].burst * (tac.burstScale || 1) * (0.8 + state.rng() * 0.45);
+    // Camper holds the angle (longer bursts); sprayer discipline is weak.
+    if (state.personalityId === 'camper') state.engageTimer *= 1.35;
+    else if (state.personalityId === 'sprayer') state.engageTimer *= 1.9;
     sampleAimBias(state);
   }
   function startPeek(state, bot) {
@@ -591,10 +625,10 @@
     // PEEK-131 fake peek (expert only): briefly expose then duck out
     // early and re-peek elsewhere soon after, drawing fire/attention.
     // Short-circuit keeps Easy/Normal/Hard rng streams untouched.
-    state.fakePeek = state.difficulty === 'expert' && !state.pendingSwing &&
+    state.fakePeek = peekPlayOf(state) && !state.pendingSwing &&
       state.rng() < (DIFFICULTIES.expert.fakePeekChance || 0);
     state.peekKind = spot.widthKind || null;
-    if (state.difficulty === 'expert') {
+    if (peekPlayOf(state)) {
       state.lastPeekSide = peekSideKey(spot);
       if (state.pendingSwing && spot.widthKind === 'swing') state.pendingSwing = false;
       // Pre-aim: if we recently saw the player, the likely place they
@@ -618,7 +652,7 @@
     state.peekCooldown = pe[0] + state.rng() * (pe[1] - pe[0]);
     // After a fake peek the expert swings the other side wide, soon:
     // bait the shot at the decoy, then punish the corner immediately.
-    if (wasFake && state.difficulty === 'expert') {
+    if (wasFake && peekPlayOf(state)) {
       state.peekCooldown = Math.min(state.peekCooldown * 0.45, 0.35);
       state.pendingSwing = true;
     }
@@ -873,10 +907,11 @@
         // off when crowded. Rifle/secondaries keep pure strafing.
         var rangeMove = null;
         var tacR = tacticsOf(state);
-        if (seen && playerAlive && (tacR.closeIn || tacR.keepDistance)) {
+        if (seen && playerAlive && (tacR.closeIn || tacR.keepDistance || state.personalityId === 'rusher')) {
           var dNow = dist(bot.x, bot.y, player.x, player.y);
           var radial = null;
           if (tacR.closeIn && dNow > tacR.preferRange) radial = toT;
+          else if (state.personalityId === 'rusher' && dNow > (tacR.minRange ? tacR.minRange + 45 : 170)) radial = toT;
           else if (tacR.keepDistance && dNow < tacR.preferRange * 0.85) radial = {x: -toT.x, y: -toT.y};
           if (radial) {
             var cand = slideGuard(bot, radial);
@@ -904,6 +939,8 @@
             else move = {x: 0, y: 0};
           }
         }
+        // Camper: shuffle in place rather than travelling — hold cover.
+        if (state.personalityId === 'camper' && (move.x || move.y)) move = {x: move.x * 0.45, y: move.y * 0.45};
         if (state.engageTimer <= 0 && seen && state.reactionTimer <= 0) {
           // PEEK-121: don't open the first burst while the aim is still
           // swinging onto a target acquired from behind (patrol facing).
@@ -959,14 +996,14 @@
         var folP = followPath(state, bot, spot.hidden, 12, 'peek-hidden');
         move = folP.arrived ? {x: 0, y: 0} : folP.dir;
         // Expert pre-aim at the corner near last-seen while approaching.
-        desiredAngle = (state.difficulty === 'expert' && state.preAimPoint)
+        desiredAngle = (peekPlayOf(state) && state.preAimPoint)
           ? angleTo(bot.x, bot.y, state.preAimPoint.x, state.preAimPoint.y) : spot.faceAngle;
         if (folP.arrived || state.peekTimer <= 0) {
           if (folP.arrived) {
             state.peekPhase = 'pause';
-            if (state.difficulty === 'expert' && (state.fakePeek || state.peekKind === 'swing')) {
+            if (peekPlayOf(state) && (state.fakePeek || state.peekKind === 'swing')) {
               state.peekTimer = 0.05 + state.rng() * 0.15;
-            } else if (state.difficulty === 'expert') {
+            } else if (peekPlayOf(state)) {
               // Alternating pause buckets: never the same peek timing twice.
               var pb = state.rng() < 0.5 ? 'short' : 'long';
               if (pb === state.lastPauseBucket) pb = pb === 'short' ? 'long' : 'short';
@@ -983,7 +1020,7 @@
         }
       } else if (state.peekPhase === 'pause') {
         move = {x: 0, y: 0};
-        desiredAngle = (state.difficulty === 'expert' && state.preAimPoint)
+        desiredAngle = (peekPlayOf(state) && state.preAimPoint)
           ? angleTo(bot.x, bot.y, state.preAimPoint.x, state.preAimPoint.y) : spot.faceAngle;
         if (state.peekTimer <= 0) { state.peekPhase = 'out'; state.peekTimer = 1.2; }
       } else if (state.peekPhase === 'out') {
@@ -993,10 +1030,10 @@
           // 0.15–0.65s before ducking back (if the player shows, the
           // engage branch pre-empts this on the next frame anyway).
           state.peekPhase = 'hold';
-          if (state.difficulty === 'expert' && state.fakePeek) {
+          if (peekPlayOf(state) && state.fakePeek) {
             // Fake peeks barely expose: a decoy glimpse, then duck back.
             state.peekTimer = 0.03 + state.rng() * 0.12;
-          } else if (state.difficulty === 'expert') {
+          } else if (peekPlayOf(state)) {
             // Alternating hold buckets: vary exposure length, never repeat.
             var hb = state.rng() < 0.5 ? 'short' : 'long';
             if (hb === state.lastHoldBucket) hb = hb === 'short' ? 'long' : 'short';
