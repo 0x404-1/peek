@@ -70,6 +70,53 @@
   }
   function config() { return P.config || {}; }
   function magSize() { return config().mag || 30; }
+
+  // PEEK-142 weapon awareness. The bot fights with whatever weapon the
+  // fighter was given (bot.weapon, combat profiles in config).
+  // Tactics per weapon; rifle entries are empty so rifle behaviour —
+  // and therefore the whole difficulty ladder — is unchanged.
+  var WEAPON_TACTICS = {
+    pistol:   {burstScale: 0.55},                                        // tap pairs
+    rifle:    {},
+    smg:      {burstScale: 0.85, preferRange: 210, fireRange: 330, closeIn: true},
+    shotgun:  {burstTime: 0.12, preferRange: 135, fireRange: 210, closeIn: true}, // one blast, then reposition
+    sniper:   {burstTime: 0.06, preferRange: 360, keepDistance: true},   // single tap per burst
+    bazooka:  {burstTime: 0.12, preferRange: 340, keepDistance: true, minRange: 195, wallMargin: 100, lead: 0.45}
+  };
+  function weaponIdOf(bot) {
+    var ws = config().weapons;
+    return (bot && typeof bot.weapon === 'string' && ws && ws[bot.weapon]) ? bot.weapon : 'rifle';
+  }
+  function weaponMagOf(bot) {
+    var ws = config().weapons;
+    var w = ws && ws[weaponIdOf(bot)];
+    return (w && w.mag) || magSize();
+  }
+  function lowAmmoFor(bot) {
+    var mag = weaponMagOf(bot);
+    return mag >= 30 ? LOW_AMMO : Math.max(1, Math.floor(mag * 0.34));
+  }
+  function tacticsOf(state) { return WEAPON_TACTICS[state.weaponId || 'rifle'] || {}; }
+  // Range/wall firing gates. Bazooka: never fire point-blank, and never
+  // rocket a target backed by a wall within splash margin behind them
+  // (the blast would come back on the bot). LOS is still required by
+  // the caller — this only ever removes shots.
+  function weaponFireOk(state, bot, player) {
+    var t = tacticsOf(state);
+    if (!t.fireRange && !t.minRange) return true;
+    var d = dist(bot.x, bot.y, player.x, player.y);
+    if (t.fireRange && d > t.fireRange) return false;
+    if (t.minRange && d < t.minRange) return false;
+    if (t.minRange) {
+      var dir = norm(player.x - bot.x, player.y - bot.y);
+      var bx = player.x + dir.x * t.wallMargin, by = player.y + dir.y * t.wallMargin;
+      var ws = walls();
+      for (var i = 0; i < ws.length; i++) {
+        if (segHitsRect(player.x, player.y, bx, by, ws[i])) return false;
+      }
+    }
+    return true;
+  }
   function radius() { return config().radius || 16; }
   function bounds() {
     var c = config();
@@ -453,6 +500,7 @@
       settleFloor: (p.settleFloor !== undefined ? p.settleFloor : 0.35),
       peekEvery: p.peekEvery || [2.5, 5.0],
       memoryTime: p.memory || MEMORY_TIME,
+      weaponId: 'rifle',         // updated per frame from the fighter
       rng: (options && typeof options.rng === 'function') ? options.rng : Math.random,
       mode: 'patrol',          // patrol | hunt | peek | engage | retreat
       peekPhase: null,         // approach | pause | out | hold | in
@@ -525,7 +573,13 @@
     state.engagePhase = 'fire';
     // PEEK-121: burst length varies per burst (0.8–1.25× nominal) so the
     // bot's firing rhythm is less predictable.
-    state.engageTimer = DIFFICULTIES[state.difficulty].burst * (0.8 + state.rng() * 0.45);
+    // PEEK-142 tap/burst discipline per weapon: sniper/shotgun/bazooka
+    // fire one shot per burst window then reposition during the long
+    // strafe (their fireInterval exceeds any burst anyway); pistol
+    // taps shorter bursts. Rifle keeps the PEEK-121 rhythm exactly.
+    var tac = tacticsOf(state);
+    if (tac.burstTime) state.engageTimer = tac.burstTime;
+    else state.engageTimer = DIFFICULTIES[state.difficulty].burst * (tac.burstScale || 1) * (0.8 + state.rng() * 0.45);
     sampleAimBias(state);
   }
   function startPeek(state, bot) {
@@ -623,6 +677,7 @@
     if (state.angle === null || state.angle === undefined) {
       state.angle = (typeof bot.angle === 'number') ? bot.angle : Math.PI;
     }
+    state.weaponId = weaponIdOf(bot);
     if (!state.posHist) state.posHist = [];
     if (state.lastStuckAt === undefined) state.lastStuckAt = -10;
 
@@ -723,10 +778,11 @@
     }
 
     // --- Mode selection: damage/ammo emergencies outrank engagement. ---
-    var ammo = (typeof bot.ammo === 'number') ? bot.ammo : magSize();
+    var wmag = weaponMagOf(bot);
+    var ammo = (typeof bot.ammo === 'number') ? bot.ammo : wmag;
     var reloading = bot.reloading === true || (typeof bot.reloading === 'number' && bot.reloading > 0);
     var hp = (typeof bot.hp === 'number') ? bot.hp : 100;
-    var needsReload = ammo <= LOW_AMMO;
+    var needsReload = ammo <= lowAmmoFor(bot);
     if (hp > LOW_HP) state.retreatHp = LOW_HP + 1;
     if (typeof state.retreatHp !== 'number') state.retreatHp = LOW_HP + 1;
     // PEEK-121: at 32hp with current LOS, finishing the fight beats
@@ -754,7 +810,8 @@
       desiredAngle = angleTo(0, 0, move.x, move.y);
       if (aimPoint) desiredAngle = angleTo(bot.x, bot.y, aimPoint.x, aimPoint.y);
     } else if (state.mode === 'retreat') {
-      reload = ammo < magSize() && !reloading;
+      // PEEK-142: reload only in cover (no current LOS on the player).
+      reload = ammo < wmag && !reloading && !seen;
       state.retreatTimer += dt;
       var a = arena();
       var anchor = (a && a.SPAWNS && a.SPAWNS.bot) ? a.SPAWNS.bot : null;
@@ -773,7 +830,7 @@
         move = slideGuard(bot, norm(bot.x - threat2.x, bot.y - threat2.y));
       }
       if (aimPoint) desiredAngle = angleTo(bot.x, bot.y, aimPoint.x, aimPoint.y);
-      var recovered = (!needsReload || (ammo >= magSize() && !reloading));
+      var recovered = (!needsReload || (ammo >= wmag && !reloading));
       var safe = !seen && state.memoryTimer <= 0;
       // PEEK-113: don't stay disarmed for up to 4.5s while being chased —
       // once reloaded and back near spawn (or after 2.2s), resume play;
@@ -811,8 +868,24 @@
       var toT = norm(aimPoint.x - bot.x, aimPoint.y - bot.y);
       if (state.engagePhase === 'strafe') {
         var strafe = {x: -toT.y * state.strafeDir, y: toT.x * state.strafeDir};
-        move = slideGuard(bot, strafe);
-        if (!move.x && !move.y) {
+        // PEEK-142 range discipline: SMG/shotgun close the distance
+        // before firing (radially, LOS-checked); sniper/bazooka back
+        // off when crowded. Rifle/secondaries keep pure strafing.
+        var rangeMove = null;
+        var tacR = tacticsOf(state);
+        if (seen && playerAlive && (tacR.closeIn || tacR.keepDistance)) {
+          var dNow = dist(bot.x, bot.y, player.x, player.y);
+          var radial = null;
+          if (tacR.closeIn && dNow > tacR.preferRange) radial = toT;
+          else if (tacR.keepDistance && dNow < tacR.preferRange * 0.85) radial = {x: -toT.x, y: -toT.y};
+          if (radial) {
+            var cand = slideGuard(bot, radial);
+            var stepR = radius() + 6;
+            if ((cand.x || cand.y) && hasLoS(bot.x + cand.x * stepR, bot.y + cand.y * stepR, player.x, player.y)) rangeMove = cand;
+          }
+        }
+        move = rangeMove || slideGuard(bot, strafe);
+        if (!rangeMove && !move.x && !move.y) {
           // Slammed into a wall head-on: flip instead of grinding.
           state.strafeDir = -state.strafeDir;
           move = slideGuard(bot, {x: -strafe.x, y: -strafe.y});
@@ -837,13 +910,13 @@
           // Keep strafing briefly until roughly aimed, then fire.
           var aimErrNow = Math.abs(wrapAngle(angleTo(bot.x, bot.y, aimPoint.x, aimPoint.y) - state.angle));
           var gateThresh = Math.max(0.1, Math.min(0.45, 18 / Math.max(30, dist(bot.x, bot.y, aimPoint.x, aimPoint.y))));
-          if (aimErrNow < gateThresh) startBurst(state);
+          if (aimErrNow < gateThresh && weaponFireOk(state, bot, player)) startBurst(state);
           else state.engageTimer = 0.08;
         }
         else if (state.engageTimer <= 0) state.engageTimer = 0.08;
       } else { // 'fire'
         move = {x: 0, y: 0};
-        if (seen && state.reactionTimer <= 0 && ammo > 0 && !reloading) firing = true;
+        if (seen && state.reactionTimer <= 0 && ammo > 0 && !reloading && weaponFireOk(state, bot, player)) firing = true;
         if (state.engageTimer <= 0) startStrafe(state);
       }
       if (!seen) {
@@ -859,9 +932,13 @@
       }
       var ax = aimPoint.x, ay = aimPoint.y;
       if (seen && player) {
-        var spd = config().bulletSpeed || BULLET_SPEED_FALLBACK;
+        var wprof = (config().weapons || {})[state.weaponId || 'rifle'] || {};
+        var spd = wprof.speed || config().bulletSpeed || BULLET_SPEED_FALLBACK;
         var flight = dist(bot.x, bot.y, player.x, player.y) / spd;
         var lead = (state.leadFactor !== undefined ? state.leadFactor : LEAD_FACTOR);
+        // Bazooka rockets are slow (240 vs 720): lead them properly.
+        var tacLead = tacticsOf(state).lead;
+        if (tacLead !== undefined) lead = tacLead;
         ax += (player.vx || 0) * flight * lead;
         ay += (player.vy || 0) * flight * lead;
       }
@@ -972,7 +1049,10 @@
       }
     }
 
-    if (ammo <= 0 && !reloading) reload = true;
+    // PEEK-142: never *choose* to reload in the open — low ammo routes
+    // through retreat-to-cover, and the reload intent fires only with
+    // no LOS on the player (combat still auto-reloads a truly empty gun).
+    if (ammo <= 0 && !reloading && !seen) reload = true;
 
     state.angle = turnToward(state.angle, desiredAngle, DIFFICULTIES[state.difficulty].turnRate * dt);
     var m = norm(move.x, move.y);

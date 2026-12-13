@@ -1,0 +1,33 @@
+nav easy summary: {"rounds":20,"reachedLos":20,"reachedPeek":20,"peeksOut":20,"maxFirstLosAt":24.85,"maxStuckOverall":0,"timeouts":0,"wallClips":0,"shotsWithoutLos":0,"shotsWhileMoving":0}
+nav normal summary: {"rounds":20,"reachedLos":20,"reachedPeek":20,"peeksOut":20,"maxFirstLosAt":19.58,"maxStuckOverall":0,"timeouts":0,"wallClips":0,"shotsWithoutLos":0,"shotsWhileMoving":0}
+nav hard summary: {"rounds":20,"reachedLos":20,"reachedPeek":20,"peeksOut":20,"maxFirstLosAt":23.85,"maxStuckOverall":0,"timeouts":0,"wallClips":0,"shotsWithoutLos":0,"shotsWhileMoving":0}
+nav expert summary: {"rounds":20,"reachedLos":20,"reachedPeek":19,"peeksOut":19,"maxFirstLosAt":24.33,"maxStuckOverall":0,"timeouts":0,"wallClips":0,"shotsWithoutLos":0,"shotsWhileMoving":0}
+vibration: easy/shutter-east-face: stuck=0s contact=0.067s flips=1 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@1.02s
+easy/shutter-nw-corner: stuck=0s contact=0s flips=2 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@0.58s
+easy/left-shutter-east-face: stuck=0s contact=0.017s flips=1 min1sProg=32.9px min1sOdo=146.7px outcome=botWins@2.15s
+normal/shutter-east-face: stuck=0s contact=0.067s flips=1 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@1.02s
+normal/shutter-nw-corner: stuck=0s contact=0s flips=2 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@0.42s
+normal/left-shutter-east-face: stuck=0s contact=0.017s flips=1 min1sProg=32.9px min1sOdo=146.7px outcome=botWins@1.93s
+hard/shutter-east-face: stuck=0s contact=0.067s flips=0 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@0.9s
+hard/shutter-nw-corner: stuck=0s contact=0s flips=2 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@0.4s
+hard/left-shutter-east-face: stuck=0s contact=0.017s flips=1 min1sProg=32.9px min1sOdo=146.7px outcome=botWins@1.8s
+expert/shutter-east-face: stuck=0s contact=0.067s flips=0 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@0.9s
+expert/shutter-nw-corner: stuck=0s contact=0s flips=2 min1sProg=nullpx min1sOdo=nullpx outcome=botWins@0.38s
+expert/left-shutter-east-face: stuck=0s contact=0.017s flips=1 min1sProg=32.9px min1sOdo=146.7px outcome=botWins@1.7s
+newPlayer vs easy: bot 49 - player 31 (61.3%), timeouts 0, avg 8.3s, maxStuck 0s, fakePeeks 0, peekKinds {"normal":115}, sideRepeats 0
+newPlayer vs normal: bot 58 - player 22 (72.5%), timeouts 0, avg 7.9s, maxStuck 0s, fakePeeks 0, peekKinds {"normal":117}, sideRepeats 0
+newPlayer vs hard: bot 76 - player 4 (95.0%), timeouts 0, avg 7.4s, maxStuck 0s, fakePeeks 0, peekKinds {"normal":129}, sideRepeats 0
+newPlayer vs expert: bot 73 - player 7 (91.3%), timeouts 0, avg 8.6s, maxStuck 0s, fakePeeks 64, peekKinds {"normal":81,"narrow":60,"swing":50,"wide":37}, sideRepeats 0
+strongPlayer vs easy: bot 24 - player 56 (30.0%), timeouts 0, avg 7.3s, maxStuck 0s, fakePeeks 0, peekKinds {"normal":110}, sideRepeats 0
+strongPlayer vs normal: bot 38 - player 42 (47.5%), timeouts 0, avg 7.4s, maxStuck 0s, fakePeeks 0, peekKinds {"normal":114}, sideRepeats 0
+strongPlayer vs hard: bot 49 - player 31 (61.3%), timeouts 0, avg 7.4s, maxStuck 0s, fakePeeks 0, peekKinds {"normal":129}, sideRepeats 0
+strongPlayer vs expert: bot 58 - player 22 (72.5%), timeouts 0, avg 8.6s, maxStuck 0s, fakePeeks 64, peekKinds {"normal":81,"narrow":60,"swing":50,"wide":37}, sideRepeats 0
+weapon pistol (hard bot vs strongPlayer): bot 28 - player 32, timeouts 0, reachedLos 60/60, avg 10s, maxStuck 0s, blindFire 0, movingFire 0, wallClips 0, reloadWhileSeen 0, minFireDist 44
+weapon rifle (hard bot vs strongPlayer): bot 46 - player 14, timeouts 0, reachedLos 60/60, avg 8s, maxStuck 0s, blindFire 0, movingFire 0, wallClips 0, reloadWhileSeen 0, minFireDist 44
+weapon smg (hard bot vs strongPlayer): bot 33 - player 27, timeouts 0, reachedLos 60/60, avg 9s, maxStuck 0s, blindFire 0, movingFire 0, wallClips 0, reloadWhileSeen 0, minFireDist 44
+weapon shotgun (hard bot vs strongPlayer): bot 47 - player 13, timeouts 0, reachedLos 60/60, avg 9.6s, maxStuck 0s, blindFire 0, movingFire 0, wallClips 0, reloadWhileSeen 0, minFireDist 19.7
+weapon sniper (hard bot vs strongPlayer): bot 25 - player 31, timeouts 4, reachedLos 60/60, avg 24.8s, maxStuck 0s, blindFire 0, movingFire 0, wallClips 0, reloadWhileSeen 0, minFireDist 84.6
+weapon bazooka (hard bot vs strongPlayer): bot 59 - player 1, timeouts 0, reachedLos 60/60, avg 14.8s, maxStuck 0s, blindFire 0, movingFire 0, wallClips 0, reloadWhileSeen 0, minFireDist 195.8
+checks: {"navBotFindsPlayerEveryRoundAllDifficulties":true,"navMaxStuckUnder0_5AllDifficulties":true,"vibrationNoStuckOver0_5":true,"vibrationNoWallClip":true,"vibrationNoBlindFire":true,"vibrationTravelsWhenMoving":true,"vibrationBriefWallContact":true,"noTuningTimeouts":true,"noBlindFireAnywhere":true,"noMovingFireAnywhere":true,"noWallClipAnywhere":true,"allMaxStuckUnder0_5":true,"expertFakePeeksObserved":true,"fakePeeksExpertOnly":true,"expertWideNarrowSwingObserved":true,"expertNoRepeatedPeekSide":true,"weaponsAllReachLos":true,"weaponsNoBlindFire":true,"weaponsNoMovingFire":true,"weaponsNoWallClip":true,"weaponsNoTimeouts":true,"weaponsReloadInCover":true,"bazookaMinFireRange":true,"rifleLadderOrdered":true}
+
+ALL CHECKS PASSED
