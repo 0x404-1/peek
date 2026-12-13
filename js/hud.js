@@ -135,26 +135,44 @@
     }
   }
 
+  /* PEEK-136: fixed visible twin sticks. Both bases are always drawn on
+   * touch devices (move bottom-left, aim/fire bottom-right). An active
+   * stick draws its base at its (possibly floating) origin with the knob
+   * following the thumb, clamped to the ring; an idle stick rests at its
+   * home with a dimmed ring and a centred knob. */
   function sticks(ctx) {
-    for (const stick of Object.values(P.input.sticks)) {
-      if (!stick.active) continue;
+    const homes = P.input.stickHomes ||
+      { move: { x: 136, y: 458 }, aim: { x: 824, y: 458 } };
+    for (const key of ['move', 'aim']) {
+      const stick = P.input.sticks && P.input.sticks[key];
+      if (!stick) continue;                  // tolerant of partial HUD stubs
+      const home = homes[key];
+      const ox = stick.active ? stick.ox : home.x;
+      const oy = stick.active ? stick.oy : home.y;
+      const live = stick.active && stick.mag > stick.deadzone;
       const k = Math.min(1, stick.radius / (stick.mag || 1));
       ctx.beginPath();
-      ctx.arc(stick.ox, stick.oy, stick.radius, 0, 2*Math.PI);
-      ctx.strokeStyle = '#ffffff99';
+      ctx.arc(ox, oy, stick.radius, 0, 2*Math.PI);
+      ctx.strokeStyle = live ? '#ffffff99' : '#ffffff2e';
       ctx.lineWidth = 2;
       ctx.stroke();
+      const kx = ox + (stick.active ? stick.dx * k : 0);
+      const ky = oy + (stick.active ? stick.dy * k : 0);
       ctx.beginPath();
-      ctx.arc(stick.ox + stick.dx*k, stick.oy + stick.dy*k, 18, 0, 2*Math.PI);
-      ctx.fillStyle = '#ffffff88';
+      ctx.arc(kx, ky, 18, 0, 2*Math.PI);
+      ctx.fillStyle = live ? '#ffffff88' : '#ffffff1f';
       ctx.fill();
     }
   }
 
   // pointerMode returns to none/mouse between touches. Keep the controls
   // available for the next thumb press, including on hybrid devices.
-  let touchUI = window.matchMedia?.('(pointer: coarse)').matches ??
-    (window.navigator?.maxTouchPoints > 0);
+  // PEEK-136: prefer the input module's touchCapable (single source of
+  // truth for "always draw the twin sticks / buttons on this device").
+  let touchUI = (typeof P.input?.touchCapable === 'boolean')
+    ? P.input.touchCapable
+    : (window.matchMedia?.('(pointer: coarse)').matches ??
+       (window.navigator?.maxTouchPoints > 0));
   function pointer(e) {
     if (e.pointerType === 'mouse' || e.pointerType === 'touch') {
       touchUI = e.pointerType === 'touch';
@@ -299,7 +317,7 @@
     if (s.phase === 'countdown') box(ctx, 0, 0, c.W, c.H, '#050b1380');
     status(ctx, s);
     const touch = touchUI && P.input?.buttons?.length;
-    if (s.phase === 'play') sticks(ctx);
+    if (s.phase === 'play' || s.phase === 'countdown') sticks(ctx);
     if (touch && (s.phase === 'play' || s.phase === 'countdown')) buttons(ctx, s);
     if (s.phase === 'play') return;
     if (s.phase === 'countdown') {

@@ -1,0 +1,53 @@
+# PEEK-136 phone console trace — synthetic multi-touch through the real DOM path
+# Page: twin-sticks-demo.html (loads real js/input.js + js/hud.js; no _test hooks)
+# Touches are real TouchEvent/Touch constructor objects dispatched on the canvas
+# (Chrome headless, window 844x390 phone landscape). Coordinates are inverse-mapped
+# through input.js toLogical() so logical (136,458)/(824,458) = the HUD stick homes.
+# Command:
+#   google-chrome --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage \
+#     --run-all-compositor-stages-before-draw --window-size=844,390 \
+#     --virtual-time-budget=7800 --enable-logging=stderr --v=0 \
+#     --screenshot=phone-twin-sticks.png file://.../twin-sticks-demo.html
+#
+[trace] TOUCH START id=1 on move base (136,458) move=(0.000,0.000) |move|=0.000 aim=0.0deg fire=false L[active=false ox=0 oy=0 mag=0.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] DEADZONE: 6px tilt inside 8px deadzone -> move=(0.000,0.000) |move|=0.000 aim=0.0deg fire=false L[active=true ox=136 oy=458 mag=6.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] WALK: 16px tilt rescales to a walk (not binary) -> move=(0.167,0.000) |move|=0.167 aim=0.0deg fire=false L[active=true ox=136 oy=458 mag=16.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] 8-DIR 0deg full tilt -> move=(1.000,0.000) |move|=1.000 aim=0.0deg fire=false L[active=true ox=136 oy=458 mag=56.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] heartbeat t=1s driver-alive
+[trace] 8-DIR 45deg full tilt -> move=(0.707,0.707) |move|=1.000 aim=0.0deg fire=false L[active=true ox=136 oy=458 mag=56.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] 8-DIR 90deg full tilt -> move=(-0.000,1.000) |move|=1.000 aim=0.0deg fire=false L[active=true ox=136 oy=458 mag=56.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] 8-DIR 135deg full tilt -> move=(-0.707,0.707) |move|=1.000 aim=0.0deg fire=false L[active=true ox=136 oy=458 mag=56.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] 8-DIR 180deg full tilt -> move=(-1.000,0.000) |move|=1.000 aim=0.0deg fire=false L[active=true ox=136 oy=458 mag=56.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] heartbeat t=2s driver-alive
+[trace] 8-DIR 225deg full tilt -> move=(-0.707,-0.707) |move|=1.000 aim=0.0deg fire=false L[active=true ox=136 oy=458 mag=56.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] 8-DIR 270deg full tilt -> move=(-0.000,-1.000) |move|=1.000 aim=0.0deg fire=false L[active=true ox=136 oy=458 mag=56.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] 8-DIR 315deg full tilt -> move=(0.707,-0.707) |move|=1.000 aim=0.0deg fire=false L[active=true ox=136 oy=458 mag=56.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] TOUCH START id=2 on aim base (824,458) — both thumbs down move=(0.707,-0.707) |move|=1.000 aim=0.0deg fire=false L[active=true ox=136 oy=458 mag=56.0] R[active=false ox=0 oy=0 mag=0.0]
+[trace] AIM 30deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=30.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] heartbeat t=3s driver-alive
+[trace] AIM 60deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=60.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] AIM 90deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=90.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] AIM 120deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=120.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] AIM 150deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=150.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] AIM 180deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=180.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] AIM 210deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=-150.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] AIM 240deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=-120.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] AIM 270deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=-90.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] AIM 300deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=-60.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] AIM 330deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=-30.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] heartbeat t=4s driver-alive
+[trace] AIM 0deg fire=true -> move=(0.707,-0.707) |move|=1.000 aim=0.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] BOTH-THUMBS: moving + turning + firing -> move=(0.992,-0.020) |move|=0.992 aim=30.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] BOTH-THUMBS: moving + turning + firing -> move=(0.344,0.656) |move|=0.741 aim=60.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] BOTH-THUMBS: moving + turning + firing -> move=(0.014,0.986) |move|=0.986 aim=90.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] BOTH-THUMBS: moving + turning + firing -> move=(-0.655,0.345) |move|=0.740 aim=120.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] heartbeat t=5s driver-alive
+[trace] BOTH-THUMBS: moving + turning + firing -> move=(-0.990,0.010) |move|=0.990 aim=150.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] BOTH-THUMBS final combo (left W |1.000|) -> move=(-1.000,0.000) |move|=1.000 aim=150.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] POSE for screenshot: L=SE full speed, R=NW firing -> move=(0.707,0.707) |move|=1.000 aim=-135.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] RELEASED: thumbs off — recentre check -> move=(0.000,0.000) |move|=0.000 aim=-135.0deg fire=false L[active=false ox=136 oy=458 mag=0.0] R[active=false ox=824 oy=458 mag=0.0]
+[trace] heartbeat t=6s driver-alive
+[trace] FINAL: both sticks re-gripped (screenshot state) move=(0.707,0.707) |move|=1.000 aim=-135.0deg fire=true L[active=true ox=136 oy=458 mag=56.0] R[active=true ox=824 oy=458 mag=40.0]
+[trace] DONE dirs=8/8 aimSteps=12/12 bothThumbs=yes realTouchEventAPI=true |move|max=1.000 aim360=yes fireWhileMoving=yes
+[trace] FRAME-BAKED final frame to <img> for screenshot
+[trace] heartbeat t=7s driver-alive

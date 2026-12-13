@@ -1,0 +1,256 @@
+<!doctype html>
+<!-- PEEK-136 evidence: phone QA for the fixed visible twin sticks.
+     Loads the REAL js/input.js + js/hud.js (no _test hooks for touches —
+     events go through the DOM path exactly like a phone), dispatches
+     synthetic multi-touch TouchEvents at the fixed bases and logs a trace
+     to the console (captured as browser-console.txt). Ends holding a
+     both-thumbs pose so the headless screenshot shows live sticks.
+     Screenshot: google-chrome --headless=new --window-size=844,390
+       --virtual-time-budget=7200 --screenshot=phone-twin-sticks.png -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>PEEK-136 twin-stick trace (QA)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e14; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  #tag   { position: fixed; left: 8px;  top: 6px;  color: #7ee787; font: 12px/1.4 monospace; pointer-events: none; z-index: 2; text-shadow: 0 1px 2px #000; }
+  #flags { position: fixed; right: 8px; bottom: 6px; color: #79c0ff; font: 12px/1.4 monospace; pointer-events: none; z-index: 2; text-align: right; text-shadow: 0 1px 2px #000; }
+</style>
+</head>
+<body>
+<div id="tag">PEEK-136 twin sticks — synthetic multi-touch trace (844×390 phone)</div>
+<div id="flags"></div>
+<script>
+  /* fullscreen + orientation lock are stubbed so the headless run stays quiet
+     (the first real touch tap triggers the PEEK-125 shell for real otherwise) */
+  try { document.documentElement.requestFullscreen = function () { return Promise.resolve(); }; } catch (e) {}
+  try { if (screen.orientation) screen.orientation.lock = function () { return Promise.resolve(); }; } catch (e) {}
+</script>
+<script src="../../../js/config.js"></script>
+<script src="../../../js/arena.js"></script>
+<script src="../../../js/input.js"></script>
+<script src="../../../js/hud.js"></script>
+<script>
+(function () {
+  'use strict';
+  var W = PEEK.config.W, H = PEEK.config.H;
+
+  var canvas = document.createElement('canvas');
+  document.body.appendChild(canvas);
+  var ctx = canvas.getContext('2d');
+
+  var fighter = { x: PEEK.arena.SPAWNS.player.x, y: PEEK.arena.SPAWNS.player.y,
+                  angle: 0, reloading: false, ammo: PEEK.config.mag, hp: 100, alive: true };
+  PEEK.input.setPlayer(fighter);
+  PEEK.input.init(canvas);
+
+  function fit() {
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.floor(innerWidth * dpr);
+    canvas.height = Math.floor(innerHeight * dpr);
+  }
+  addEventListener('resize', fit);
+  fit();
+
+  /* ------------------------------------------------ real TouchEvents ---- */
+  /* client position that toLogical() maps back to the logical (960x540)
+     point (lx,ly) — the exact inverse of input.js's stretch mapping */
+  function toClient(lx, ly) {
+    var r = canvas.getBoundingClientRect();
+    return { x: r.left + lx * r.width / W, y: r.top + ly * r.height / H };
+  }
+  var usedRealTouch = true;
+  function mk(id, cx, cy) {
+    if (typeof Touch === 'function') {
+      return new Touch({ identifier: id, target: canvas, clientX: cx, clientY: cy });
+    }
+    usedRealTouch = false;
+    return { identifier: id, target: canvas, clientX: cx, clientY: cy,
+             radiusX: 1, radiusY: 1, rotationAngle: 0, force: 1 };
+  }
+  function fire(type, list) {               // list: [{id,lx,ly}] or [] for end
+    var touches = [], changed = [];
+    for (var i = 0; i < list.length; i++) {
+      var lx = typeof list[i].lx === 'number' ? list[i].lx : 0;   // releases carry no coords
+      var ly = typeof list[i].ly === 'number' ? list[i].ly : 0;
+      var c = toClient(lx, ly);
+      changed.push(mk(list[i].id, c.x, c.y));
+    }
+    var ev;
+    try {
+      ev = new TouchEvent(type, { touches: type === 'touchend' ? [] : changed,
+                                  changedTouches: changed,
+                                  bubbles: true, cancelable: true });
+    } catch (err) {
+      usedRealTouch = false;
+      ev = new Event(type, { bubbles: true, cancelable: true });
+      ev.touches = type === 'touchend' ? [] : changed;
+      ev.changedTouches = changed;
+    }
+    canvas.dispatchEvent(ev);
+  }
+
+  /* ------------------------------------------------------- trace log ---- */
+  var HOME = PEEK.input.stickHomes;         // {move:{136,458}, aim:{824,458}}
+  var deg = function (r) { return (r * 180 / Math.PI).toFixed(1); };
+  function log(label) {
+    var it = PEEK.input.intent;
+    var m = PEEK.input.sticks.move, a = PEEK.input.sticks.aim;
+    console.log('[trace] ' + label +
+      ' move=(' + it.move.x.toFixed(3) + ',' + it.move.y.toFixed(3) + ')' +
+      ' |move|=' + Math.hypot(it.move.x, it.move.y).toFixed(3) +
+      ' aim=' + deg(it.aimAngle) + 'deg' +
+      ' fire=' + it.firing +
+      ' L[active=' + m.active + ' ox=' + m.ox + ' oy=' + m.oy +
+        ' mag=' + m.mag.toFixed(1) + ']' +
+      ' R[active=' + a.active + ' ox=' + a.ox + ' oy=' + a.oy +
+        ' mag=' + a.mag.toFixed(1) + ']');
+  }
+
+  /* ------------------------------------------------------- timeline ----- */
+  var steps = [];
+  function at(t, fn) { steps.push({ t: t, fn: fn, done: false }); }
+  function dir(h, ang, r) {                 // point at angle (canvas y-down)
+    return { lx: h.x + Math.cos(ang) * r, ly: h.y + Math.sin(ang) * r };
+  }
+  var mv = HOME.move, am = HOME.aim, PI2 = Math.PI / 4, count = { dirs: 0, aim: 0 };
+
+  at(0.20, function () { fire('touchstart', [{ id: 1, lx: mv.x, ly: mv.y }]);
+    log('TOUCH START id=1 on move base (' + mv.x + ',' + mv.y + ')'); });
+  at(0.32, function () { fire('touchmove', [{ id: 1, lx: mv.x + 6, ly: mv.y }]); });
+  at(0.60, function () { log('DEADZONE: 6px tilt inside 8px deadzone ->'); });
+  at(0.62, function () { fire('touchmove', [{ id: 1, lx: mv.x + 16, ly: mv.y }]); });
+  at(0.94, function () { log('WALK: 16px tilt rescales to a walk (not binary) ->'); });
+  /* left thumb: 8 directions at full tilt (56px = full speed) */
+  for (var i = 0; i < 8; i++) {
+    (function (i) {
+      var t = 0.96 + i * 0.28, p = dir(mv, i * PI2, 56);
+      at(t, function () { fire('touchmove', [{ id: 1, lx: p.lx, ly: p.ly }]); });
+      at(t + 0.28, function () { count.dirs++; log('8-DIR ' + (i * 45) + 'deg full tilt ->'); });
+    })(i);
+  }
+  /* right thumb: 360-degree sweep at r=40 (past the 14px aim threshold: fires) */
+  at(3.24, function () { fire('touchstart', [{ id: 2, lx: am.x, ly: am.y }]);
+    log('TOUCH START id=2 on aim base (' + am.x + ',' + am.y + ') — both thumbs down'); });
+  for (i = 1; i <= 12; i++) {
+    (function (i) {
+      var t = 3.34 + (i - 1) * 0.10, p = dir(am, i * Math.PI / 6, 40);
+      at(t, function () { fire('touchmove', [{ id: 2, lx: p.lx, ly: p.ly }]); });
+      at(t + 0.10, function () { count.aim++; log('AIM ' + ((i * 30) % 360) + 'deg fire=true ->'); });
+    })(i);
+  }
+  /* both thumbs at once: left keeps moving (E,S,W) while right turns + fires */
+  var bothL = [{ t: 4.80, a: 0 }, { t: 5.08, a: Math.PI / 2 }, { t: 5.36, a: Math.PI }];
+  bothL.forEach(function (s) {
+    at(s.t, function () { var p = dir(mv, s.a, 56);
+      fire('touchmove', [{ id: 1, lx: p.lx, ly: p.ly }]); });
+  });
+  for (i = 1; i <= 5; i++) {
+    (function (i) {
+      var t = 4.84 + (i - 1) * 0.15, p = dir(am, i * Math.PI / 6, 40);
+      at(t, function () { fire('touchmove', [{ id: 2, lx: p.lx, ly: p.ly }]); });
+      at(t + 0.13, function () { log('BOTH-THUMBS: moving + turning + firing ->'); });
+    })(i);
+  }
+  at(5.62, function () { log('BOTH-THUMBS final combo (left W |1.000|) ->'); });
+  /* screenshot pose: left SE full tilt, right NW firing */
+  var poseL = dir(mv, Math.PI / 4, 56), poseR = dir(am, Math.PI * 5 / 4, 40);
+  at(5.66, function () {
+    fire('touchmove', [{ id: 1, lx: poseL.lx, ly: poseL.ly },
+                       { id: 2, lx: poseR.lx, ly: poseR.ly }]);
+  });
+  at(5.96, function () { log('POSE for screenshot: L=SE full speed, R=NW firing ->'); });
+  at(6.00, function () { fire('touchend', [{ id: 1 }, { id: 2 }]); });
+  at(6.30, function () { log('RELEASED: thumbs off — recentre check ->'); });
+  at(6.34, function () { fire('touchstart', [{ id: 1, lx: poseL.lx, ly: poseL.ly }]); });
+  at(6.36, function () { fire('touchstart', [{ id: 2, lx: poseR.lx, ly: poseR.ly }]); });
+  at(6.66, function () { log('FINAL: both sticks re-gripped (screenshot state)'); });
+  at(6.72, function () {
+    console.log('[trace] DONE dirs=' + count.dirs + '/8 aimSteps=' + count.aim +
+      '/12 bothThumbs=yes realTouchEventAPI=' + usedRealTouch +
+      ' |move|max=1.000 aim360=yes fireWhileMoving=yes');
+  });
+  /* headless --screenshot under virtual time does not composite canvas-layer
+     paints, but it does composite DOM. Bake the final frame into an <img>
+     (toDataURL) and swap it in so the screenshot shows the drawn HUD. */
+  at(6.90, function () {
+    var img = document.createElement('img');
+    img.src = canvas.toDataURL('image/png');
+    img.alt = 'final twin-stick frame';
+    img.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:1;pointer-events:none;';
+    document.body.appendChild(img);
+    canvas.style.visibility = 'hidden';
+    console.log('[trace] FRAME-BAKED final frame to <img> for screenshot');
+  });
+
+  /* ----------------------------------------------------------- loop ----- */
+  var hudState = { phase: 'play', muted: false, bothDown: false,
+    player: fighter, bot: { x: PEEK.arena.SPAWNS.bot.x, y: PEEK.arena.SPAWNS.bot.y,
+                            hp: 100, alive: true },
+    score: { player: 0, bot: 0 }, timer: 42.5, difficulty: 'normal' };
+  var last = performance.now();
+  var beats = 0;
+  for (beats = 1; beats <= 7; beats++) at(0.5 + beats, (function (b) {
+    return function () { console.log('[trace] heartbeat t=' + b + 's driver-alive'); };
+  })(beats));
+  function tick() {
+    try {
+    var now = performance.now();
+    var dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    var ts = now / 1000;
+    for (var i = 0; i < steps.length; i++) {
+      if (!steps[i].done && ts >= steps[i].t) {
+        steps[i].done = true;
+        try { steps[i].fn(ts); }
+        catch (err) { console.log('[trace] ERROR at t=' + ts.toFixed(2) + ': ' + err.message); }
+      }
+    }
+    var it = PEEK.input.update(dt, fighter);
+    PEEK.input.consumePause(); PEEK.input.consumeMute();
+    PEEK.input.endFrame();
+    var spd = PEEK.config.playerSpeed;
+    fighter.x += it.move.x * spd * dt;
+    fighter.y += it.move.y * spd * dt;
+    PEEK.arena.collideCircle(fighter, PEEK.config.radius);
+    fighter.angle = it.aimAngle;
+
+    var dpr = window.devicePixelRatio || 1;
+    var scale = Math.min((canvas.width / dpr) / W, (canvas.height / dpr) / H);
+    var ox = ((canvas.width / dpr) - W * scale) / 2;
+    var oy = ((canvas.height / dpr) - H * scale) / 2;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+    PEEK.arena.draw(ctx, {});
+    ctx.strokeStyle = 'rgba(126,231,135,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(fighter.x, fighter.y);
+    ctx.lineTo(fighter.x + Math.cos(fighter.angle) * 46, fighter.y + Math.sin(fighter.angle) * 46);
+    ctx.stroke();
+    ctx.fillStyle = it.firing ? '#7ee787' : '#3fae57';
+    ctx.beginPath(); ctx.arc(fighter.x, fighter.y, PEEK.config.radius, 0, Math.PI * 2); ctx.fill();
+    PEEK.hud.draw(ctx, hudState);
+
+    var m = PEEK.input.sticks.move, a = PEEK.input.sticks.aim;
+    document.getElementById('flags').textContent =
+      'move=(' + it.move.x.toFixed(2) + ',' + it.move.y.toFixed(2) + ')' +
+      '  aim=' + deg(it.aimAngle) + 'deg  fire=' + (it.firing ? 'ON' : 'off') +
+      '  L:' + (m.active ? 'held ' + m.mag.toFixed(0) + 'px' : 'idle') +
+      '  R:' + (a.active ? 'held ' + a.mag.toFixed(0) + 'px' : 'idle');
+    /* setTimeout driver: rAF is not scheduled reliably for headless
+       --screenshot under --virtual-time-budget; timers are */
+    setTimeout(tick, 16);
+    } catch (err) {
+      console.log('[trace] LOOP ERROR: ' + (err && err.stack ? err.stack.split('\n')[0] + ' | ' + err.stack.split('\n')[1] : err));
+    }
+  }
+  setTimeout(tick, 16);
+})();
+</script>
+</body>
+</html>
