@@ -1,19 +1,32 @@
 (function (P) {
   const c = P.config;
-  const base = 0.01;
-
-  function createFighter({x, y}, team) {
-    return {x, y, team, vx: 0, vy: 0, angle: team === 'bot' ? Math.PI : 0,
-      alive: true, hp: c.hp, ammo: c.mag, reloading: 0, cooldown: 0, spread: base};
+  function equip(f, weapon) {
+    if (!Object.hasOwn(c.weapons, weapon) || weapon === f.weapon) return;
+    if (f.weapon) f.magazines[f.weapon] = f.ammo;
+    const w = c.weapons[weapon];
+    f.weapon = weapon;
+    f.ammo = f.magazines[weapon] ?? w.mag;
+    f.reloading = 0;
+    f.spread = w.base;
+    f.sequence = f.rest = f.motionSpread = 0;
   }
 
-  function emit(events, type, {x, y, team}) {
-    events.push({type, x, y, team});
+  function createFighter({x, y}, team, weapon = 'rifle') {
+    const f = {x, y, team, vx: 0, vy: 0, angle: team === 'bot' ? Math.PI : 0,
+      alive: true, hp: c.hp, magazines: {}, cooldown: 0};
+    equip(f, Object.hasOwn(c.weapons, weapon) ? weapon : 'rifle');
+    return f;
+  }
+
+  function emit(events, type, {x, y, team, weapon}, source = weapon) {
+    events.push({type, x, y, team, weapon: source ?? 'rifle'});
   }
 
   function updateFighter(f, intent, dt, bullets, events) {
     if (!f.alive) return;
     const {move = {x: 0, y: 0}, aimAngle = f.angle, firing, reload} = intent || {};
+    if (intent?.weapon) equip(f, intent.weapon);
+    const w = c.weapons[f.weapon];
     const speed = f.team === 'player' ? c.playerSpeed : c.botSpeed;
     f.angle = aimAngle;
     f.vx = speed * move.x;
@@ -29,30 +42,67 @@
       f.reloading -= dt;
       if (f.reloading <= 1e-9) {
         f.reloading = 0;
-        f.ammo = c.mag;
+        f.ammo = w.mag;
       }
     }
-    if (!f.reloading && (reload || !f.ammo) && f.ammo < c.mag) {
-      f.reloading = c.reloadTime;
+    if (!f.reloading && (reload || !f.ammo) && f.ammo < w.mag) {
+      f.reloading = w.reloadTime;
       emit(events, 'reload', f);
     }
     if (!firing || f.reloading) {
-      f.spread = Math.max(base, f.spread - dt * (moving ? 0.35 : 0.6));
+      f.rest += dt;
+      f.motionSpread = Math.max(0, f.motionSpread - dt * (moving ? .35 : .6));
+      f.spread = Math.max(w.base, f.spread - dt * (moving ? .35 : .6));
+      if (f.rest >= .16) f.sequence = 0;
       return;
     }
+    if (!moving && f.motionSpread > 0) {
+      const recovery = Math.min(f.motionSpread, dt * .6);
+      f.spread = Math.max(w.base, f.spread - recovery);
+      f.motionSpread -= recovery;
+    }
     if (f.cooldown > 1e-9) return;
-    const angle = aimAngle + (2 * Math.random() - 1) * f.spread;
-    bullets.push({x: f.x, y: f.y, team: f.team, angle});
+    f.rest = 0;
+    const offset = w.pattern[f.sequence++ % w.pattern.length];
+    for (let i = 0; i < w.pellets; i++) {
+      // Reserve 80% of the shotgun cone for the fan, the rest for recoil.
+      const bias = w.pellets === 1 ? offset :
+        .2 * offset + .8 * (2 * i / (w.pellets - 1) - 1);
+      bullets.push({x: f.x, y: f.y, team: f.team, weapon: f.weapon,
+        angle: aimAngle + bias * f.spread});
+    }
     f.ammo--;
-    f.cooldown += c.fireInterval;
-    f.spread = Math.min(0.22, f.spread + 0.035 + (moving ? 0.02 : 0));
+    f.cooldown += w.fireInterval;
+    if (moving) f.motionSpread = Math.min(w.cap - w.base, f.motionSpread + .02);
+    f.spread = Math.min(w.cap, f.spread + w.kick + (moving ? .02 : 0));
     emit(events, 'shot', f);
   }
 
+  function hit(f, damage, weapon, events) {
+    f.hp = Math.max(0, f.hp - damage);
+    emit(events, 'hit', f, weapon);
+    if (!f.hp) {
+      f.alive = false;
+      emit(events, 'death', f, weapon);
+    }
+  }
+
+  function explode(b, fighters, w, events) {
+    emit(events, 'rocketBoom', b);
+    for (const f of fighters) {
+      const d = Math.hypot(f.x - b.x, f.y - b.y);
+      if (!f.alive || d >= w.splashRadius) continue;
+      const scale = Math.min(1, (w.splashRadius - d) / (w.splashRadius - w.lethalRadius));
+      hit(f, Math.ceil(w.damage * scale), b.weapon, events);
+    }
+  }
+
   function updateBullets(bullets, fighters, dt, events) {
-    const step = c.bulletSpeed * dt;
     let kept = 0;
     for (const b of bullets) {
+      const weapon = b.weapon ?? 'rifle';
+      const w = c.weapons[weapon];
+      const step = (w.speed ?? c.bulletSpeed) * dt;
       const dx = Math.cos(b.angle), dy = Math.sin(b.angle);
       let distance = P.arena?.rayHitWall?.(b, b.angle, step) ?? Infinity;
       let victim;
@@ -69,20 +119,20 @@
           victim = f;
         }
       }
+      if (w.splashRadius) {
+        const edgeX = dx > 0 ? c.W - b.x : -b.x;
+        const edgeY = dy > 0 ? c.H - b.y : -b.y;
+        distance = Math.min(distance, dx ? edgeX / dx : Infinity, dy ? edgeY / dy : Infinity);
+      }
       b.x += dx * Math.min(step, distance);
       b.y += dy * Math.min(step, distance);
       if (distance > step) {
         if (b.x >= 0 && b.x <= c.W && b.y >= 0 && b.y <= c.H) bullets[kept++] = b;
-      } else if (!victim) {
-        emit(events, 'wall', b);
-      } else {
-        victim.hp = Math.max(0, victim.hp - c.damage);
-        emit(events, 'hit', victim);
-        if (!victim.hp) {
-          victim.alive = false;
-          emit(events, 'death', victim);
-        }
+        continue;
       }
+      if (!victim) emit(events, 'wall', b);
+      if (w.splashRadius) explode(b, fighters, w, events);
+      else if (victim) hit(victim, w.damage, weapon, events);
     }
     bullets.length = kept;
   }
