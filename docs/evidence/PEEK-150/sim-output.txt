@@ -1,0 +1,72 @@
+{
+ "checks": {
+  "accelSnappy": true,
+  "stopSnappy": true,
+  "directionResponsive": true,
+  "diagonalFullSpeed": true,
+  "analogPartialSpeed": true,
+  "stickRampAndRelease": true,
+  "keyboardDigital": true,
+  "botPatrolsNoClip": true
+ },
+ "combat": {
+  "accel95_60hz": 0.05,
+  "accel95_120hz": 0.05,
+  "stop_60hz": {
+   "timeS": 0.05,
+   "distPx": 0
+  },
+  "stop_120hz": {
+   "timeS": 0.0417,
+   "distPx": 0
+  },
+  "directionChange": {
+   "zeroCrossS": 0.05,
+   "reverse90S": 0.1
+  },
+  "diagonal": {
+   "speed": 210,
+   "angleDeg": 45
+  },
+  "analogHalf": 105
+ },
+ "input": {
+  "stick": {
+   "firstFrameMove": 0.531,
+   "ramp95S": 0.0667,
+   "releaseSlidePx": 0.81,
+   "releaseStopS": 0.0667
+  },
+  "keyboard": {
+   "press": {
+    "x": 1,
+    "y": 0
+   },
+   "release": {
+    "x": 0,
+    "y": 0
+   }
+  }
+ },
+ "bot": {
+  "rusher": {
+   "minTravel6sPx": 331.7,
+   "noWallClip": true
+  },
+  "camper": {
+   "minTravel6sPx": 331.7,
+   "noWallClip": true
+  },
+  "peeker": {
+   "minTravel6sPx": 414.5,
+   "noWallClip": true
+  },
+  "sprayer": {
+   "minTravel6sPx": 331.7,
+   "noWallClip": true
+  }
+ },
+ "allPassed": true
+}
+
+ALL CHECKS PASSED

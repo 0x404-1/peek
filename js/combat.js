@@ -2,6 +2,22 @@
   const c = P.config;
   // main creates a fresh player then bot for every single-opponent round.
   let opponent;
+  // PEEK-150 movement constants: velocity approaches the input target
+  // with capped acceleration (snappy starts and direction changes) and
+  // stronger friction braking to a stop — kills the ice-skating slide
+  // while analog partial-speed targets stay intact. The whole velocity
+  // vector moves toward the target vector (no per-axis snapping).
+  const MOVE_ACCEL = 4200;    // px/s^2 toward a nonzero move target
+  const MOVE_FRICTION = 5200; // px/s^2 braking to a stop
+  function approachVelocity(f, tx, ty, dt) {
+    const dx = tx - f.vx, dy = ty - f.vy;
+    const dist = Math.hypot(dx, dy);
+    const rate = (tx === 0 && ty === 0) ? MOVE_FRICTION : MOVE_ACCEL;
+    const step = rate * dt;
+    if (dist <= step) { f.vx = tx; f.vy = ty; return; }
+    f.vx += dx / dist * step;
+    f.vy += dy / dist * step;
+  }
   function onTarget(f) {
     if (!opponent?.alive || !P.arena?.lineOfSight?.(f, opponent)) return false;
     const x = opponent.x - f.x, y = opponent.y - f.y;
@@ -53,8 +69,7 @@
     const w = c.weapons[f.weapon];
     const speed = f.team === 'player' ? c.playerSpeed : c.botSpeed;
     f.angle = aimAngle;
-    f.vx = speed * move.x;
-    f.vy = speed * move.y;
+    approachVelocity(f, speed * move.x, speed * move.y, dt);
     f.x += f.vx * dt;
     f.y += f.vy * dt;
     P.arena?.collideCircle?.(f, c.radius);
@@ -189,5 +204,5 @@
     bullets.length = kept;
   }
 
-  P.combat = {createFighter, updateFighter, updateBullets};
+  P.combat = {createFighter, updateFighter, updateBullets, MOVE_ACCEL, MOVE_FRICTION};
 })(window.PEEK);
