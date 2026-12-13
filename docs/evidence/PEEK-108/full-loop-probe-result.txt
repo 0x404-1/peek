@@ -1,0 +1,15 @@
+PEEK-108 full-loop probe — real config/arena/combat/bot/input/main, stub HUD/audio/effects
+Command: google-chrome --headless=new --disable-gpu --no-sandbox --allow-file-access-from-files \
+  --virtual-time-budget=8000 --dump-dom file://$PWD/docs/evidence/PEEK-108/full-loop-probe.html
+
+PEEK-108 full-loop probe
+frames=1107 gameSeconds=55.4
+finalPhase=matchEnd score=0-5
+phases=title&gt;countdown&gt;play&gt;roundEnd&gt;countdown&gt;play&gt;roundEnd&gt;countdown&gt;play&gt;roundEnd&gt;countdown&gt;play&gt;roundEnd&gt;countdown&gt;play&gt;matchEnd
+roundTransitions=4 scoresSeen=0-0,0-1,0-2,0-3,0-4,0-5
+playTimerRange=52.80..60.00
+timerNow=53.20 muted=false mutedToggles=0
+alive=false/true hp=0/100
+errors=[]
+RESULT=PASS
+

@@ -1,0 +1,24 @@
+PEEK-108 — CI status at the exact commits (GitHub: 0x404-1/peek)
+Recorded: 2026-12-13T03:39:41Z
+
+Actions workflows configured:
+0
+
+Check runs (gh api repos/0x404-1/peek/commits/<sha>/check-runs --jq .total_count):
+9ff5184 0  PEEK-101 Implement duel loop and combat; docs/evidence/PEEK-101/
+5f2e42d 0  PEEK-102: arena + input (goose)
+1deb929 0  PEEK-103: bot AI (patrol/peek/engage/retreat) + seeded simulation evidence
+112f99d 0  PEEK-109 Wire frame input and toggles; docs/evidence/PEEK-109/
+3ef8abf 0  PEEK-111: integration logic tests (recoil, walls, bot LOS, scripted rounds) + evidence
+e0f6d6a 0  Merge pull request #4 from 0x404-1/peek-109
+e528056 0  Merge pull request #6 from 0x404-1/peek-102
+
+Pull requests:
+#6 MERGED 2026-12-13T03:34:44Z PEEK-110: lane shutters — block spawn-to-spawn LOS (goese fix: no more instant shootouts)
+#5 MERGED 2026-12-13T03:30:48Z PEEK-111: integration logic tests
+#4 MERGED 2026-12-13T03:31:11Z PEEK-109 Wire canvas input into the frame loop
+#3 MERGED 2026-12-13T03:22:47Z PEEK-102: arena + input (goose)
+#2 MERGED 2026-12-13T03:23:18Z PEEK-101 Implement combat, round flow and rendering
+#1 MERGED 2026-12-13T03:22:22Z PEEK-103: bot AI (Dai)
+
+Conclusion: no CI is configured (no workflows, 0 check runs). The only green signal is the local node --test result recorded in test-output-*.txt.
